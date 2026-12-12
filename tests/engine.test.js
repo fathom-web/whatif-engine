@@ -91,3 +91,38 @@ test("local proxies respond only to declared inputs", () => {
   assert(hub("rome", 1, a).score > hub("rome", 1, b).score);
   assert(hub("net", 0, a).score < hub("net", 0, b).score);
 });
+import { network } from "../src/models.js";
+test("network capacity uses the weaker endpoint and the current domain limit", () => {
+  for (const [model, index, size] of [
+    ["rome", 1, 6],
+    ["net", 2, 5],
+  ]) {
+    const inputs = [48, 60, 55, 42];
+    const routes = network(model, inputs);
+    assert.equal(routes.length, size);
+    for (const { from, to, capacity } of routes) {
+      assert.equal(
+        capacity,
+        (inputs[index] / 100) *
+          Math.min(
+            hub(model, from, inputs).score,
+            hub(model, to, inputs).score,
+          ),
+      );
+    }
+    inputs[index] = 0;
+    assert(network(model, inputs).every((link) => link.capacity === 0));
+  }
+});
+test("a forced blockade depresses the route overlay without altering its parent", () => {
+  const a = create("rome", "origin");
+  seek(a, 4);
+  const b = create("rome", "child", a.config, a, true);
+  const normal = network("rome", seek(a, 5).values);
+  const disrupted = network("rome", seek(b, 5).values);
+  assert(disrupted.every((link, i) => link.capacity < normal[i].capacity));
+  assert.deepEqual(
+    network("rome", seek(b, 4).values),
+    network("rome", seek(a, 4).values),
+  );
+});

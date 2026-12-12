@@ -1,4 +1,5 @@
-import { models, sensitivities, hub } from "./models.js";
+import { trace } from "./overlays.js";
+import { models, sensitivities, hub, network } from "./models.js";
 import { create, defaults, pack, restore, seek, horizon } from "./engine.js";
 import { planet } from "./planet.js";
 const $ = (id) => document.getElementById(id);
@@ -22,11 +23,19 @@ function stars() {
   c.height = innerHeight;
   let seed = 17;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < (c.width * c.height) / 460; i++) {
+  for (let i = 0; i < (c.width * c.height) / 385; i++) {
     const x = random() * c.width,
       y = random() * c.height,
       k = random() ** 5;
     ctx.fillStyle = "rgba(235,226,209," + (0.12 + k * 0.65) + ")";
+    if (k > 0.95) {
+      ctx.shadowColor = "#ffba7d";
+      ctx.shadowBlur = 6;
+      if (k > 0.987) {
+        ctx.fillRect(x - 4, y, 8, 0.65);
+        ctx.fillRect(x, y - 4, 0.65, 8);
+      }
+    } else ctx.shadowBlur = 0;
     ctx.beginPath();
     ctx.arc(x, y, 0.4 + k * 0.72, 0, Math.PI * 2);
     ctx.fill();
@@ -100,21 +109,55 @@ function eventList(start, end) {
   let html = "";
   for (let t = start; t >= end; t--) {
     const f = u.frames[t];
-    html += `<button class="event" data-t="${t}"><i>${icon(f.shock ? "zap" : m().icons[f.i ?? 2])}</i><span><small>${m().date(t)}</small>${f.title}</span></button>`;
+    const change = t
+      ? Math.round(f.values[f.i]) - Math.round(u.frames[t - 1].values[f.i])
+      : 0;
+    const detail = t
+      ? ` · ${m().labels[f.i]} ${change > 0 ? "+" : ""}${change}`
+      : " · Origin";
+    html += `<button class="event" data-t="${t}"><i>${icon(f.shock ? "zap" : m().icons[f.i ?? 2])}</i><span><small>${m().date(t)}${detail}</small>${f.title}</span></button>`;
   }
   return html;
 }
+const artwork = { rome: "assets/empire.webp", net: "assets/outage.webp" };
+const atlasLabel = () =>
+  u.model === "rome" ? "Imperial trade" : "Emergency relays";
+click("atlas", () => {
+  const values = frame().values;
+  const limit = u.model === "rome" ? 1 : 2;
+  const names = m().places.map((p) => p[0]);
+  const routes = network(u.model, values)
+    .map(({ from, to, capacity }) => {
+      const constraints = [from, to].map((i) => names[i]);
+      const scores = [from, to].map((i) => hub(u.model, i, values).score);
+      const binding = constraints
+        .filter((_, i) => scores[i] === Math.min(...scores))
+        .join(" + ");
+      return `<div class="connection"><div><button data-place="${from}">${names[from]}</button> ↔ <button data-place="${to}">${names[to]}</button></div><b>${Math.round(capacity)}</b>
+    <div class="bar"><i style="width:${capacity}%"></i></div><span>Hub constraint · ${binding}</span></div>`;
+    })
+    .join("");
+  modal(
+    atlasLabel(),
+    `<img class="illustration" alt="${u.model === "rome" ? "Thomas Cole’s imagined classical empire" : "A modern city seen from orbit at night"}" src="${artwork[u.model]}"><p class="credit">${u.model === "rome" ? "Illustration · Thomas Cole, The Consummation of Empire (1836)" : "Illustration · NASA, ISS035-E-8010"}</p><small>${m().date(u.cursor)} · Schematic network</small>
+  <p>Each link uses the lower of its two hub indices, scaled by ${m().labels[limit].toLowerCase()} (${Math.round(values[limit])} / 100). Stronger links appear brighter and thicker. Select a city to inspect its history.</p>${routes}
+  <p>Fictional capacity indices, 0–100. Links illustrate model constraints and do not feed back into the simulation.</p>`,
+  );
+});
 function render() {
   const t = u.cursor;
   status();
   $("universe").innerHTML =
     icon("git-fork") + escape(u.name) + icon("chevron-down");
+  document.body.dataset.scenario = u.model;
   $("title").textContent = m().title;
+  $("atlas").innerHTML =
+    `<span><small>${icon("map-pin")} Regional atlas</small><strong>${atlasLabel()}</strong></span>${icon("arrow-right")}`;
   $("question").textContent = m().question;
   $("metrics").innerHTML = m()
     .labels.map(
       (label, i) =>
-        `<button class="metric" data-rule="${i}">${icon(m().icons[i])}${label}<b>${Math.round(frame().values[i])}</b><span class="bar"><i style="width:${frame().values[i]}%"></i></span></button>`,
+        `<button class="metric" data-rule="${i}">${icon(m().icons[i])}${label}<b>${Math.round(frame().values[i])}</b>${trace(u.frames, t, i)}</button>`,
     )
     .join("");
   $("events").innerHTML = eventList(t, Math.max(0, t - 3));
@@ -196,7 +239,7 @@ click("layer", () => {
     "Planet layers",
     `<div class="row">${["Activity", "Places", "Terrain"].map((n) => `<button class="outline" data-mode="${n}">${n}</button>`).join("")}</div>
 <p>Activity scales illustrative lights with the average of ${u.model === "rome" ? "stability, trade and infrastructure" : "service capacity, offline reach and unused queue space"}. Places shows hubs without the light texture and adds labels when zoomed in on wide screens. Terrain hides both.</p>
-<p>The modern night texture is a visual proxy, not historical settlement data. Marker diameters follow fictional local indices derived from two global variables. Select a hub to see the weights. Sun and clouds advance with each step for illustration. The 2D map uses markers only.</p>
+<p>The Activity arcs show fictional network capacity. Open the regional atlas for the limiting factors. The modern night texture is a visual proxy, not historical settlement data. Marker diameters follow fictional local indices derived from two global variables. Select a hub to see the weights. Sun and clouds advance with each step for illustration. The 2D map uses markers only.</p>
 <h3>Inspect a location</h3>${m()
       .places.map(
         ([name], i) =>
@@ -246,20 +289,25 @@ function assumptions(key = u.model) {
 <small>Model assumptions · ${model.unit} per step</small><p>All values are fictional indices from 0 to 100. Rules use the previous snapshot and clamp results to this range. Coefficients are speculative. No predictive confidence is implied.</p>${model.labels.map((n, i) => `<h3>${n}</h3><p>${model.rules[i]}</p>`).join("")}`;
 }
 function info() {
-  modal("Context & assumptions", assumptions());
+  modal(
+    "Context & assumptions",
+    "<p>Trends show each index since the start. Signed changes compare rounded values with the initial state. Cyan indicates a rise and coral a fall. The vertical scale adjusts per metric.</p>" +
+      assumptions(),
+  );
 }
 click("info", info);
 click("rules", info);
 function library() {
   modal(
     "Scenario library",
-    Object.entries(models)
-      .map(
-        ([id, a]) =>
-          `<div class="item"><small>${a.family} · ${a.unit} / step</small><h3>${a.question}</h3><p>${a.premise}</p><button class="primary" data-start="${id}">Configure universe</button></div>`,
-      )
-      .join("") +
-      `<p><a href="classic.html#library" target="_blank" rel="noopener">All 40 Classic scenarios ↗</a> · <a href="classic.html#lab" target="_blank" rel="noopener">Create a custom scenario ↗</a></p>`,
+    '<div class="scenario-grid">' +
+      Object.entries(models)
+        .map(
+          ([id, a]) =>
+            `<div class="item scenario-choice"><img src="${artwork[id]}" alt=""><small>${a.family} · ${a.unit} / step</small><h3>${a.question}</h3><p>${a.premise}</p><button class="primary" data-start="${id}">Configure universe</button></div>`,
+        )
+        .join("") +
+      `</div><p><a href="classic.html#library" target="_blank" rel="noopener">All 40 Classic scenarios ↗</a> · <a href="classic.html#lab" target="_blank" rel="noopener">Create a custom scenario ↗</a></p>`,
   );
 }
 click("library", library);
@@ -383,17 +431,28 @@ ${t ? links(t, i, w) : ""}
   );
 }
 function tree() {
+  const branch = (w, depth) => {
+    const i = worlds.indexOf(w);
+    const parent = worlds.find((x) => x.id === w.parent);
+    const children = worlds.filter((x) => x.parent === w.id);
+    const origin = parent
+      ? `${escape(parent.name)} · ${models[w.model].date(w.fork)}`
+      : "Origin";
+    const item = `<article class="reality ${parent ? "child" : ""} ${w === u ? "current" : ""}" style="--level:${Math.min(depth, 3)}">
+    <img alt="" src="${artwork[w.model]}">
+    <div><small>${parent ? icon("git-branch") : ""} ${origin} ${w === u ? " · Active" : ""}</small>
+    <h3>${escape(w.name)}</h3>${models[w.model].title} · ${models[w.model].date(w.cursor)}</div>
+    <div class="row"><button class="outline" data-select="${i}">Open</button>${u !== w && u.model === w.model ? `<button data-compare="${i}">Compare</button>` : ""}<button data-rename="${i}">Rename</button>${w !== u && !children.length ? `<button data-remove="${i}">Remove</button>` : ""}</div></article>`;
+    return item + children.map((c) => branch(c, depth + 1)).join("");
+  };
   modal(
     "Multiverse",
-    `<p>Select a universe to resume its own clock. Compare uses a shared time without advancing either run.</p>` +
-      worlds
-        .map((w, i) => {
-          const parent = worlds.find((x) => x.id === w.parent);
-          return `<div class="item"><small>${parent ? "↳ " + escape(parent.name) + " · " + models[w.model].date(w.fork) : "Origin"} ${w === u ? " · Active" : ""}</small><h3>${escape(w.name)} · ${models[w.model].date(w.cursor)}</h3>${models[w.model].title}
-<div class="row"><button class="outline" data-select="${i}">Open</button>${u !== w && u.model === w.model ? `<button data-compare="${i}">Compare</button>` : ""}<button data-rename="${i}">Rename</button>${w !== u && !worlds.some((x) => x.parent === w.id) ? `<button data-remove="${i}">Remove</button>` : ""}</div></div>`;
-        })
-        .join("") +
-      '<button id="new">+ New universe</button>',
+    `<p>Select a universe to resume its own clock. Compare uses a shared time without advancing either run.</p>
+  ${worlds
+    .filter((w) => !w.parent)
+    .map((w) => branch(w, 0))
+    .join("")}
+  <button class="primary" id="new">+ New universe</button>`,
   );
   click("new", library);
 }
@@ -421,8 +480,11 @@ function compare(other) {
       maps[i].display(m(), w.model, f, t);
       $("result" + i).innerHTML =
         m()
-          .labels.map((n, j) => n + " · " + Math.round(f.values[j]))
-          .join("<br>") +
+          .labels.map(
+            (n, j) =>
+              `<div class="metric">${n} <b>${Math.round(f.values[j])}</b>${trace(w.frames, t, j)}</div>`,
+          )
+          .join("") +
         "<h3>" +
         f.title +
         "</h3>" +

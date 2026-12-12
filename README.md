@@ -37,7 +37,20 @@ A reproducible static payload can be generated with
 - **src/app.js**, **index.html** and **style.css** implement the Observatory. Amber denotes active controls and selected data. Inter handles controls, Plex Mono labels instruments and Georgia displays scenario names. Layout switches to stacked navigation at 950px and a single column at 600px. Motion is limited to direct interaction, playback and short control transitions, which respect reduced motion. **classic.html** preserves the original 40 scenarios, creator and archives with a local favicon.
 - Only two scenarios use Genesis. Multiverse shows parent references in a selectable list. Deep branching diagrams, additional domain models, sound, Oracle, accounts and public sharing are outside this release.
 
+## Reading the Observatory
+
+The **Regional atlas** links to all five city histories. On the 3D Activity layer, arcs connect the visible endpoints of a fictional network. Each connection has an indicative capacity equal to the lower endpoint index times the system index divided by 100. The system index is trade for Rome and offline reach for the outage. Width and opacity grow with capacity. No arc is drawn at zero. These schematic links do not feed back into the domain models. The atlas also works with the fallback map.
+
+The plots in **World state** and **Compare** use snapshots through the selected time. Each plot scales independently with a minimum 20-point range. The signed difference compares rounded values with the first snapshot. Cyan marks a rise and coral a fall, independent of desirability. The event log instead shows the change over one step. Neither is a percentage. The branch browser groups children underneath their parent, showing their fork dates. Visual changes preserve the genesis-1 replay format.
+
 ## Asset provenance
+
+The two scenario illustrations are fictional context or visual analogies. They never represent reconstructed snapshots.
+
+- Thomas Cole, [The Consummation of Empire (1836)](https://commons.wikimedia.org/wiki/File:Cole_Thomas_The_Consummation_The_Course_of_the_Empire_1836.jpg), public-domain painting, resized for the Rome atlas.
+- NASA, [astronaut photograph ISS035-E-8010](https://eol.jsc.nasa.gov/DatabaseImages/ESC/small/ISS035/ISS035-E-8010.JPG), night city illustration for the outage atlas.
+- The dust backdrop is an original procedural texture. The solar glow follows the same direction as the planet shader.
+
 
 The original emblem and procedural stars are local. Inter and IBM Plex Mono are Fontsource Latin subsets. Icons are from Lucide Static. Their license notices are under assets/. The resampled [day and night textures](https://github.com/vasturiano/three-globe/tree/master/example/img) use earth-blue-marble.jpg and earth-night.jpg. The cloud mask is flattened from [Three.js earth_clouds_1024.png](https://github.com/mrdoob/three.js/blob/dev/examples/textures/planets/earth_clouds_1024.png). Upstream example distribution alone does not establish commercial rights to each original image. Confirm image provenance and redistribution terms before public release.
 

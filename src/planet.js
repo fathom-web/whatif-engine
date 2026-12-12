@@ -1,3 +1,4 @@
+import { drawLinks } from "./overlays.js";
 import { hub } from "./models.js";
 const vertex = `attribute vec2 p;
 varying vec2 v;
@@ -10,11 +11,11 @@ uniform float zoom,sun,activity,drift,layer;
 void main(){
 vec2 p=v*1.16/zoom;
 float r=length(p);
-vec3 light=normalize(vec3(-.84*cos(sun),.57,-.23+.98*sin(sun)));
+vec3 light=normalize(vec3(-.84*cos(sun),.57,-.08+.95*sin(sun)));
 float lit=dot(vec3(p,0.),light);
-vec3 air=mix(vec3(.18,.36,.63),vec3(1.,.72,.42),smoothstep(.0,.75,lit));
+vec3 air=mix(vec3(.18,.53,.98),vec3(1.,.61,.26),smoothstep(.0,.75,lit));
 if(r>1.){
-float haze=exp(-35.*(r-1.))*(.21+max(0.,lit)*.69);
+float haze=(exp(-26.*(r-1.))+.18*exp(-8.*(r-1.)))*(.26+max(0.,lit)*.71)*(1.-smoothstep(1.08,1.16,r));
 gl_FragColor=vec4(air,haze);return;}
 float z=sqrt(1.-r*r);
 float c=cos(center.y),s=sin(center.y);
@@ -23,11 +24,11 @@ vec3 base=texture2D(land,uv).rgb;
 float clouds=texture2D(cloud,uv+vec2(drift,0.)).r;
 float daylight=smoothstep(-.22,.55,lit+z*light.z);
 vec3 city=texture2D(night,uv).rgb;
-float lamps=smoothstep(.04,.48,city.r-.5*city.b);
+float lamps=smoothstep(.018,.28,city.r-.43*city.b);
 vec3 ground=mix(base,vec3(dot(base,vec3(.3,.55,.15))),.45);
 ground=mix(ground,vec3(.96,.96,.98),clouds*.68);
-vec3 col=ground*mix(vec3(.10,.18,.30),vec3(1.43,1.14,.91),daylight)+vec3(.009,.028,.058);
-col+=vec3(1.,.53,.14)*pow(lamps,.72)*activity*2.35*(1.-daylight*.88)*layer;
+vec3 col=ground*mix(vec3(.16,.27,.39),vec3(1.5,1.16,.83),daylight)+vec3(.008,.025,.048);
+col+=vec3(1.,.53,.14)*pow(lamps,.63)*activity*2.2*(1.-daylight*.88)*layer;
 col+=air*pow(1.-z,3.)*(.46+daylight*.84);
 col+=air*exp(-155.*(1.-r))*.8;
 gl_FragColor=vec4(col,1.);
@@ -88,9 +89,13 @@ export function strength(id, v) {
 export function planet(host, inspect, small = false) {
   const canvas = document.createElement("canvas");
   const markers = document.createElement("div");
-  host.append(canvas, markers);
+  const links = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  links.setAttribute("class", "links");
+  links.setAttribute("viewBox", "0 0 600 600");
+  links.setAttribute("aria-hidden", "true");
+  host.append(canvas, links, markers);
   let lon = 14,
-    lat = 23,
+    lat = 28,
     zoom = 1,
     quality = 1,
     mode = "Activity",
@@ -129,6 +134,15 @@ export function planet(host, inspect, small = false) {
     if (!ready || !model) return;
     const activity = strength(id, values);
     if (renderer) {
+      if (!small) {
+        const angle = Math.atan2(-0.57, -0.84 * Math.cos(sun));
+        const flare = host.parentElement.querySelector(".sunrise");
+        const radius = zoom / 2.32;
+        flare.style.left = (0.5 + radius * Math.cos(angle)) * 100 + "%";
+        flare.style.top = (0.5 + radius * Math.sin(angle)) * 100 + "%";
+        flare.style.opacity =
+          zoom > 1.12 ? 0 : Math.max(0, 1 - Math.abs(Math.sin(sun)) * 0.8);
+      }
       const size = Math.min(
         small ? 420 : quality * 1400,
         Math.round(
@@ -145,6 +159,8 @@ export function planet(host, inspect, small = false) {
       });
     }
     markers.replaceChildren();
+    links.replaceChildren();
+    const points = [];
     if (mode === "Terrain") return;
     model.places.forEach(([name, y, x], i) => {
       const a = (x - lon) * rad,
@@ -163,6 +179,7 @@ export function planet(host, inspect, small = false) {
             2.32
         : 0.5 - y / 180;
       if ((renderer && z <= 0) || px < 0 || py < 0 || px > 1 || py > 1) return;
+      points[i] = [px * 600, py * 600];
       const pin = document.createElement(small ? "span" : "button");
       pin.className = "pin";
       pin.style.cssText = `left:${px * 100}%;top:${py * 100}%;--size:${4 + hub(id, i, values).score * (i ? 0.085 : 0.14)}px`;
@@ -181,6 +198,7 @@ export function planet(host, inspect, small = false) {
       }
       markers.append(pin);
     });
+    if (renderer && mode === "Activity") drawLinks(links, points, id, values);
   }
   let drag;
   canvas.onpointerdown = (e) => {

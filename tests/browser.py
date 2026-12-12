@@ -28,6 +28,24 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         def hit(s):
             if mobile:page.tap(s)
             else:page.click(s)
+        assert page.locator('#metrics .trend').count()==4
+        def overlay():
+            return page.locator('#world .links').inner_html(), page.locator('#metrics').inner_html()
+        original=overlay()
+        if not mobile:
+            assert page.locator('#world .links path').count()==6
+        hit('#forward')
+        advanced=overlay()
+        assert advanced[1]!=original[1]
+        if not mobile:
+            assert advanced[0]!=original[0]
+        hit('#back')
+        assert overlay()==original
+        hit('#atlas')
+        assert page.locator('.connection').count()==6
+        hit('.connection >> nth=0 >> button >> nth=0')
+        assert page.locator('.series i').count()==5
+        hit('#close')
         hit('#focus')
         hit('#focus')
         if not mobile:
@@ -75,10 +93,12 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         assert 'First different snapshot' in page.inner_text('#body')
         page.locator('#sync').press('ArrowRight')
         hit('#close')
+        saved=overlay()
         hit('#save')
         page.reload()
         hit('#archive')
         hit('#saved button:first-child')
+        assert overlay()[1]==saved[1]
         assert 'TEST ROME' in page.inner_text('#universe').upper()
         hit('#archive')
         with page.expect_download() as download:hit('#download')
@@ -91,6 +111,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         hit('#config button')
         hit('#forward')
         assert 'Backlog' in page.inner_text('#metrics')
+        hit('#atlas')
+        assert page.locator('.connection').count()==5
+        hit('#close')
         page.locator('#scrub').press('Home')
         assert page.inner_text('#date')=='Day 0'
         hit('#library')

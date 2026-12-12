@@ -168,3 +168,33 @@ export function hub(model, i, values) {
     score: (2 * usable(a) + usable(b)) / 3,
   };
 }
+
+// Schematic links, never historical boundaries or measured transport data.
+// Throughput cannot exceed either hub or the shared system's capacity.
+export function network(model, values) {
+  const edges =
+    model === "rome"
+      ? [
+          [0, 4],
+          [0, 2],
+          [0, 3],
+          [2, 1],
+          [1, 3],
+          [0, 1],
+        ]
+      : [
+          [0, 4],
+          [0, 2],
+          [0, 1],
+          [2, 1],
+          [1, 3],
+        ];
+  const limit = model === "rome" ? values[1] : values[2];
+  return edges.map(([from, to]) => ({
+    from,
+    to,
+    capacity:
+      (limit / 100) *
+      Math.min(hub(model, from, values).score, hub(model, to, values).score),
+  }));
+}
