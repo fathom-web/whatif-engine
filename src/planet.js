@@ -89,6 +89,7 @@ export function strength(id, v) {
 export function planet(host, inspect, small = false) {
   const canvas = document.createElement("canvas");
   const markers = document.createElement("div");
+  const pins = [];
   const links = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   links.setAttribute("class", "links");
   links.setAttribute("viewBox", "0 0 600 600");
@@ -103,6 +104,7 @@ export function planet(host, inspect, small = false) {
     drift = 0,
     model,
     values,
+    grain,
     id,
     renderer,
     ready = false;
@@ -158,10 +160,12 @@ export function planet(host, inspect, small = false) {
         layer: +(mode === "Activity"),
       });
     }
-    markers.replaceChildren();
     links.replaceChildren();
     const points = [];
-    if (mode === "Terrain") return;
+    if (mode === "Terrain") {
+      markers.replaceChildren();
+      return;
+    }
     model.places.forEach(([name, y, x], i) => {
       const a = (x - lon) * rad,
         b = y * rad,
@@ -178,10 +182,19 @@ export function planet(host, inspect, small = false) {
               Math.cos(b) * Math.cos(a) * Math.sin(l))) /
             2.32
         : 0.5 - y / 180;
-      if ((renderer && z <= 0) || px < 0 || py < 0 || px > 1 || py > 1) return;
+      if ((renderer && z <= 0) || px < 0 || py < 0 || px > 1 || py > 1) {
+        pins[i]?.remove();
+        return;
+      }
       points[i] = [px * 600, py * 600];
-      const pin = document.createElement(small ? "span" : "button");
+      // Preserve focus and pointer targets while redrawing visible cities.
+      const pin = (pins[i] ??= document.createElement(
+        small ? "span" : "button",
+      ));
+      delete pin.dataset.label;
+      pin.textContent = "";
       pin.className = "pin";
+      if (grain?.cities[i].deficit > 0) pin.classList.add("shortage");
       pin.style.cssText = `left:${px * 100}%;top:${py * 100}%;--size:${4 + hub(id, i, values).score * (i ? 0.085 : 0.14)}px`;
       pin.title = name;
       pin.ariaLabel = "Inspect " + name;
@@ -196,9 +209,14 @@ export function planet(host, inspect, small = false) {
           pin.textContent = name;
         else if (!i) pin.dataset.label = name;
       }
-      markers.append(pin);
+      if (!pin.parentNode)
+        markers.insertBefore(
+          pin,
+          pins.slice(i + 1).find((p) => p?.parentNode === markers) ?? null,
+        );
     });
-    if (renderer && mode === "Activity") drawLinks(links, points, id, values);
+    if (renderer && mode === "Activity")
+      drawLinks(links, points, id, values, grain);
   }
   let drag;
   canvas.onpointerdown = (e) => {
@@ -243,6 +261,7 @@ export function planet(host, inspect, small = false) {
       model = m;
       id = key;
       values = frame.values;
+      grain = frame.grain;
       drift = t * 0.002;
       sun = (t - 4) * 0.25 - 0.09;
       draw();

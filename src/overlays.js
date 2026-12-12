@@ -1,14 +1,25 @@
 import { network } from "./models.js";
 
 // Reuse the exact marker projections. Curvature separates the schematic links.
-export function drawLinks(layer, points, model, values) {
+export function drawLinks(layer, points, model, values, grain) {
   const paths = [];
   for (const { from, to, capacity } of network(model, values)) {
+    const shipment = grain?.routes.find(
+      (r) =>
+        (r.from === from && r.to === to) || (r.from === to && r.to === from),
+    );
+    if (shipment?.blocked) continue;
     if (!points[from] || !points[to] || capacity === 0) continue;
     const [x, y] = points[from],
       [x2, y2] = points[to];
     const bend = from === 2 || to === 2 ? 0.26 : -0.38;
     const d = `M${x},${y} Q${(x + x2) / 2 - (y2 - y) * bend},${(y + y2) / 2 + (x2 - x) * bend} ${x2},${y2}`;
+    if (shipment?.flow > 0) {
+      paths.push(
+        `<path class="freight ${shipment.from === from ? "" : "reverse"}" d="${d}" stroke-width="${1 + shipment.flow / 8}"/>`,
+      );
+      continue;
+    }
     paths.push(
       `<path d="${d}" stroke-width="${0.55 + capacity / 30}" opacity="${0.25 + Math.sqrt(capacity) * 0.075}"/>`,
     );

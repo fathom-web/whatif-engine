@@ -1420,6 +1420,243 @@ dialog:has(.compare, .scenario-grid) {
   }
 }
 .observe main {
-  min-height:100svh;
-  overflow:visible;
+  min-height: 100svh;
+  overflow: visible;
+}
+.reserve,
+.shipment {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.reserve span {
+  width: 109px;
+  text-align: left;
+}
+.reserve meter {
+  min-width: 50px;
+  flex: 1;
+}
+.reserve b,
+.shipment b,
+.ledger dd {
+  font: 14px Plex;
+  color: var(--a);
+}
+.reserve em {
+  color: #ffa392;
+}
+.ledger {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  line-height: 1.75;
+}
+.ledger dd {
+  align-self: center;
+  text-align: right;
+}
+.links .freight {
+  stroke: #94ffe4;
+  filter: drop-shadow(0 0 3px #14c9a7);
+}
+.pin.shortage {
+  background: #ff5642;
+  box-shadow:
+    0 0 0 6px #ff553377,
+    0 0 15px red;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .running .freight {
+    stroke-dasharray: 6 3;
+    animation: ship 1s linear infinite;
+  }
+  .running .freight.reverse {
+    animation-direction: reverse;
+  }
+}
+@keyframes ship {
+  to {
+    stroke-dashoffset: -18;
+  }
+}
+dialog:has(.city-view) {
+  width: min(780px, 95vw);
+}
+.harbor {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.city-nav,
+.city-clock,
+.city-vitals {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.city-nav {
+  margin: -10px 0 8px;
+  flex-wrap: wrap;
+  gap: 0;
+}
+.city-nav button {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0;
+  padding: 0 10px;
+}
+.city-nav [aria-pressed="true"] {
+  color: var(--a);
+  background: #ffa24214;
+}
+.city-clock {
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+.city-clock small {
+  min-width: 78px;
+  text-align: center;
+}
+.city-clock .primary {
+  margin-left: auto;
+}
+.city-vitals {
+  padding: 16px 0;
+  border-block: 1px solid var(--line);
+  font-size: 23px;
+}
+.city-vitals div {
+  flex: 1;
+}
+.city-vitals small {
+  display: block;
+  font-size: 10px;
+  margin-bottom: 7px;
+  letter-spacing: 1px;
+}
+.city-note {
+  margin-bottom: 4px;
+}
+.event em {
+  color: #ffcb88;
+  font-size: 12px;
+  font-style: normal;
+}
+@media (max-width: 600px) {
+  .city-nav button {
+    font-size: 12px;
+    padding: 0 6px;
+    min-height: 33px;
+  }
+  .city-clock {
+    justify-content: center;
+    gap: 4px;
+  }
+  .city-clock .primary {
+    width: 100%;
+  }
+  .city-vitals {
+    font-size: 19px;
+    align-items: start;
+  }
+  .city-vitals small {
+    font-size: 9px;
+    min-height: 23px;
+  }
+}
+.outlook {
+  background: #0b0e13;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.outlook svg {
+  display: block;
+  width: 100%;
+  margin-bottom: 20px;
+}
+.outlook .path-0 {
+  color: #70dacf;
+}
+.outlook .path-1 {
+  color: var(--a);
+  stroke-dasharray: 6 4;
+}
+.forecast {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  font-size: 13px;
+}
+.forecast b {
+  display: block;
+}
+.forecast p {
+  margin-bottom: 8px;
+}
+#cities {
+  display: none;
+}
+[data-scenario="rome"] #cities {
+  display: inline-flex;
+  vertical-align: top;
+  margin-left: 4px;
+}
+dialog:has(.city-comparison) {
+  width: min(980px, 95vw);
+}
+#city-sync {
+  width: 100%;
+  margin: 18px 0;
+}
+.twin {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.twin section {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.twin h3 {
+  margin-top: 7px;
+  min-height: 2.4em;
+}
+.twin .ledger {
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+}
+@media (max-width: 1250px) and (min-width: 951px) {
+  .intro .outline {
+    font-size: 13px;
+    padding: 0 7px;
+    gap: 4px;
+  }
+  .intro #info,
+  .intro #cities {
+    margin-left: 0;
+  }
+}
+@media (max-width: 700px) {
+  .twin {
+    gap: 10px;
+  }
+  .twin h3 {
+    font-size: 13px;
+  }
+  .twin .ledger {
+    font-size: 11px;
+    grid-template-columns: 1fr;
+  }
+  .twin .ledger dd {
+    text-align: left;
+    margin: 0 0 6px;
+  }
 }

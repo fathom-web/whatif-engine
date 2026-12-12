@@ -38,10 +38,10 @@ export const models = {
       ["Road network expands", "Roads deteriorate"],
       ["Reserves accumulate", "Reserves dwindle"],
     ],
-    advance([s, t, i, r], [b, a], shock) {
+    advance([s, t, i, r], [b, a], shock, pressure = 0) {
       const spend = Math.min(b, r);
       return [
-        s + 0.25 * ((a + r) / 2 - s) - (r < 25 ? 6 : 0),
+        s + 0.25 * ((a + r) / 2 - s) - (r < 25 ? 6 : 0) - pressure,
         t + 0.35 * (Math.min(i, s) - t) - (shock ? 18 : 0),
         i + 0.16 * spend - 0.1 * i,
         r + 0.2 * t - 0.14 * spend - 4,
@@ -94,14 +94,14 @@ export const models = {
     },
   },
 };
-export function step(model, prior, config, t, manual) {
+export function step(model, prior, config, t, manual, pressure = 0) {
   const m = models[model];
   // Counter-based draw keeps matched branches on the same random sequence.
   let x = Math.imul(config.seed + t, 0x9e3779b9);
   x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
   const draw = ((x ^ (x >>> 16)) >>> 0) / 4294967296;
   const shock = manual || (m.eligible(prior) && draw < config.risk / 100);
-  const values = m.advance(prior, config.policy, shock).map(bound);
+  const values = m.advance(prior, config.policy, shock, pressure).map(bound);
   if (!values.every(Number.isFinite)) throw Error("Invalid transition");
   const delta = values.map((v, i) => v - prior[i]);
   let i = delta.reduce(
@@ -133,11 +133,18 @@ export function step(model, prior, config, t, manual) {
 
 // Probe one input at a time across a local interval, holding the realized
 // disturbance fixed. This measures the rule's response, not historical causality.
-export function sensitivities(model, prior, policy, shock, target) {
+export function sensitivities(
+  model,
+  prior,
+  policy,
+  shock,
+  target,
+  pressure = 0,
+) {
   const m = models[model];
   const inputs = prior.concat(policy);
   const output = (xs) =>
-    bound(m.advance(xs.slice(0, 4), xs.slice(4), shock)[target]);
+    bound(m.advance(xs.slice(0, 4), xs.slice(4), shock, pressure)[target]);
   const links = [];
   inputs.forEach((v, j) => {
     const low = [...inputs],
@@ -150,7 +157,7 @@ export function sensitivities(model, prior, policy, shock, target) {
   });
   if (shock) {
     const effect =
-      output(inputs) - bound(m.advance(prior, policy, false)[target]);
+      output(inputs) - bound(m.advance(prior, policy, false, pressure)[target]);
     if (effect) links.push({ j: 6, name: m.shock, effect });
   }
   return links;

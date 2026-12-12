@@ -43,6 +43,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         assert overlay()==original
         hit('#atlas')
         assert page.locator('.connection').count()==6
+        assert page.locator('.reserve').count()==5
+        assert page.locator('.shipment').count()==3
         hit('.connection >> nth=0 >> button >> nth=0')
         assert page.locator('.series i').count()==5
         hit('#close')
@@ -50,9 +52,12 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         hit('#focus')
         if not mobile:
             pin=page.locator('.pin').first
-            before=pin.bounding_box()
+            before=pin.evaluate('el=>el.style.left')
             page.locator('#world').press('ArrowRight')
-            assert pin.bounding_box()['x']!=before['x']
+            page.wait_for_function("before=>document.querySelector('#world .pin')?.style.left !== before && !!document.querySelector('#world .pin')",arg=before)
+            pin.focus()
+            pin.press('ArrowLeft')
+            assert pin.evaluate('el=>el === document.activeElement && el.style.left')==before
             hit('#more')
             hit('#less')
         hit('#library')
@@ -65,7 +70,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         assert '476' in page.inner_text('#body')
         hit('#close')
         hit('#layer')
-        hit('[data-place="0"]')
+        hit('dialog [data-place="0"]')
         assert page.locator('.series i').count()==1
         hit('#close')
         hit('#speed')
@@ -80,10 +85,16 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         hit('#close')
         hit('#branch')
         page.fill('#name','Trade shock')
+        page.select_option('#closed','0')
         page.check('#manual')
         hit('#config button')
         hit('#forward')
         assert 'blockade' in page.inner_text('#events')
+        hit('#atlas')
+        assert 'Rome is isolated' in page.inner_text('#body')
+        hit('.reserve[data-place="0"]')
+        assert 'Imports' in page.inner_text('.ledger')
+        hit('#close')
         hit('#tree')
         hit('[data-select="1"]')
         hit('#forward')
@@ -91,6 +102,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         hit('#tree')
         hit('[data-compare="2"]')
         assert 'First different snapshot' in page.inner_text('#body')
+        assert page.locator('.compare .reserve').count()==10
         page.locator('#sync').press('ArrowRight')
         hit('#close')
         saved=overlay()
@@ -117,6 +129,51 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         page.locator('#scrub').press('Home')
         assert page.inner_text('#date')=='Day 0'
         hit('#library')
+        hit('#close')
+        hit('#tree')
+        hit('[data-select="0"]')
+        hit('#cities')
+        assert page.locator('.vessel').count()==4
+        assert page.locator('.cargo').count()==5
+        assert page.evaluate('document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth')
+        page.screenshot(path='/tmp/port-'+str(mobile)+'.png')
+        hit('.outlook summary')
+        assert '536 CE' in page.inner_text('.forecast')
+        page.locator('.forecast').scroll_into_view_if_needed()
+        page.screenshot(path='/tmp/forecast-'+str(mobile)+'.png')
+        hit('#city-fork')
+        assert page.locator('.vessel').count()==0
+        hit('#later')
+        assert '536 CE' in page.inner_text('#heading')
+        assert '2.2' in page.inner_text('.city-vitals')
+        hit('#parent-city')
+        assert page.locator('.twin svg.harbor').count()==2
+        page.screenshot(path="/tmp/twin-"+str(mobile)+".png")
+        assert page.locator('.twin section:first-child .vessel').count()>0
+        assert page.locator('.twin section:last-child .vessel').count()==0
+        page.locator('#city-sync').press('Home')
+        assert '476 CE' in page.inner_text('#city-date')
+        hit('[data-compare-city="1"]')
+        hit('[data-compare-city="0"]')
+        hit('#back-city')
+        assert '536 CE' in page.inner_text('#heading')
+        assert page.locator('.cargo').count()==0
+        hit('#earlier')
+        assert page.locator('.cargo').count()>0
+        hit('#later')
+        hit('#later')
+        hit('#close')
+        assert 'Rome runs short' in page.inner_text('#events')
+        hit('#events button:first-child')
+        assert 'Prior grain shortages' in page.inner_text('#body')
+        hit('[data-city="0"]')
+        assert '536 CE' in page.inner_text('#heading')
+        hit('#city-fork')
+        assert 'Routes open' in page.inner_text('.city-note')
+        hit('#close')
+        hit('#tree')
+        hit('[data-select="0"]')
+        assert page.inner_text('#date')=='516 CE'
         page.goto('http://127.0.0.1:5173/classic.html')
         assert page.locator('.scenario').count()==40
         hit('#run')
