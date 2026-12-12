@@ -1,0 +1,61 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  create,
+  seek,
+  defaults,
+  pack,
+  restore,
+  horizon,
+} from "../src/engine.js";
+for (const model of ["rome", "net"]) {
+  test(model + " deterministic bounded snapshots and rewind", () => {
+    const config = { ...defaults(model), risk: 30 };
+    const a = create(model, "A", config),
+      b = create(model, "B", config);
+    const f = structuredClone(seek(a, 4));
+    seek(a, horizon);
+    seek(b, horizon);
+    assert.deepEqual(a.frames, b.frames);
+    assert(a.frames.some((f) => f.shock));
+    for (const f of a.frames) assert(f.values.every((v) => v >= 0 && v <= 100));
+    assert.deepEqual(seek(a, 4), f);
+  });
+  test(model + " fork independence, archive replay and manual shock", () => {
+    const a = create(model, "A");
+    seek(a, 20);
+    seek(a, 3);
+    const before = structuredClone(a);
+    const b = create(model, "B", { ...a.config, policy: [0, 0] }, a, true);
+    assert.equal(seek(b, 4).shock, "Manual");
+    seek(b, 18);
+    seek(b, 7);
+    assert.deepEqual(a, before);
+    assert.notDeepEqual(a.frames[7], b.frames[7]);
+    assert.deepEqual(restore(pack([a, b], b)), { worlds: [a, b], active: b });
+  });
+}
+test("reject malformed and out-of-domain input", () => {
+  for (const patch of [
+    { seed: NaN },
+    { initial: [] },
+    { policy: [1, 101] },
+    { risk: -1 },
+  ])
+    assert.throws(() => create("rome", "A", { ...defaults("rome"), ...patch }));
+  for (const raw of ["null", "{}", "invalid"])
+    assert.throws(() => restore(raw));
+  assert.throws(() =>
+    create("net", "B", defaults("net"), create("net", "A"), true),
+  );
+});
+test("first update follows domain constraints", () => {
+  assert.deepEqual(
+    seek(create("rome", "A"), 1).values.map(Math.round),
+    [64, 50, 59, 67],
+  );
+  assert.deepEqual(
+    seek(create("net", "B"), 1).values.map(Math.round),
+    [16, 31, 25, 81],
+  );
+});
