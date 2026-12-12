@@ -59,3 +59,35 @@ test("first update follows domain constraints", () => {
     [16, 31, 25, 81],
   );
 });
+import { sensitivities } from "../src/models.js";
+test("causal links respect the funding cap and distinguish shocks", () => {
+  const prior = [55, 48, 54, 30];
+  const works = sensitivities("rome", prior, [90, 70], false, 2);
+  assert(!works.some((e) => e.name === "Public works budget"));
+  assert(works.some((e) => e.name === "Treasury" && e.effect > 0));
+  const trade = sensitivities("rome", prior, [90, 70], true, 1);
+  assert.equal(trade.find((e) => e.name === "Trade blockade").effect, -18);
+});
+test("reject forged parents, duplicated ids, unknown versions and invalid clocks", () => {
+  const root = create("rome", "Root");
+  const child = create("rome", "Fork", root.config, root);
+  for (const change of [
+    (d) => (d.version = "future"),
+    (d) => (d.worlds[1].parent = "missing"),
+    (d) => (d.worlds[1].id = root.id),
+    (d) => (d.worlds[0].cursor = 100),
+    (d) => (d.worlds[0].model = ["rome"]),
+  ]) {
+    const d = JSON.parse(pack([root, child], child));
+    change(d);
+    assert.throws(() => restore(JSON.stringify(d)));
+  }
+});
+import { hub } from "../src/models.js";
+test("local proxies respond only to declared inputs", () => {
+  const a = [62, 48, 54, 70],
+    b = [62, 0, 54, 70];
+  assert.equal(hub("rome", 0, a).score, hub("rome", 0, b).score);
+  assert(hub("rome", 1, a).score > hub("rome", 1, b).score);
+  assert(hub("net", 0, a).score < hub("net", 0, b).score);
+});

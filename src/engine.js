@@ -44,7 +44,10 @@ export function seek(u, t) {
 function build(spec, parent) {
   const { model, name, id, created, config, manual, fork } = spec;
   check(
-    Object.hasOwn(models, model) &&
+    typeof model === "string" &&
+      Object.hasOwn(models, model) &&
+      typeof created === "string" &&
+      created.length === 24 &&
       typeof manual === "boolean" &&
       Number.isFinite(Date.parse(created)),
   );

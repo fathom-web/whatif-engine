@@ -15,11 +15,11 @@ export const models = {
     labels: ["Stability", "Trade", "Infrastructure", "Treasury"],
     icons: ["shield", "ship", "landmark", "coins"],
     places: [
-      ["Rome", 41.9, 12.5],
-      ["Alexandria", 31.2, 29.9],
-      ["Carthage", 36.85, 10.32],
-      ["Constantinople", 41, 29],
-      ["Londinium", 51.5, -0.1],
+      ["Rome", 41.9, 12.5, "Imperial administration", 0, 3],
+      ["Alexandria", 31.2, 29.9, "Commercial port", 1, 2],
+      ["Carthage", 36.85, 10.32, "Provincial market", 1, 0],
+      ["Constantinople", 41, 29, "Public works center", 2, 3],
+      ["Londinium", 51.5, -0.1, "Outlying road hub", 2, 0],
     ],
     initial: [62, 48, 54, 70],
     controls: ["Public works budget", "Provincial autonomy"],
@@ -60,11 +60,11 @@ export const models = {
     labels: ["Service capacity", "Backlog", "Offline reach", "Supplies"],
     icons: ["activity", "files", "radio", "package"],
     places: [
-      ["London", 51.5, -0.1],
-      ["Cairo", 30, 31],
-      ["Lagos", 6.5, 3.4],
-      ["Mumbai", 19, 72.9],
-      ["New York", 40.7, -74],
+      ["London", 51.5, -0.1, "Service exchange", 0, 1],
+      ["Cairo", 30, 31, "Delivery hub", 3, 2],
+      ["Lagos", 6.5, 3.4, "Relay network", 2, 1],
+      ["Mumbai", 19, 72.9, "Dispatch center", 1, 3],
+      ["New York", 40.7, -74, "Supply exchange", 0, 3],
     ],
     initial: [12, 20, 16, 85],
     controls: ["Relay deployment", "Daily demand"],
@@ -112,6 +112,12 @@ export function step(model, prior, config, t, manual) {
     (v, j) => Math.floor(v / 10) !== Math.floor(prior[j] / 10),
   );
   if (crossing >= 0) i = crossing;
+  if (model === "rome") {
+    if (prior[3] >= 60 && values[3] < 60) i = 3;
+    if (prior[0] < 65 && values[0] >= 65) i = 0;
+    if (prior[1] < 60 && values[1] >= 60) i = 1;
+  }
+  if (shock) i = model === "rome" ? 1 : 2;
   const title = shock
     ? m.shock
     : Math.abs(delta[i]) < 0.5
@@ -122,5 +128,43 @@ export function step(model, prior, config, t, manual) {
     title,
     shock: shock ? (manual ? "Manual" : "Seeded") : "",
     i,
+  };
+}
+
+// Probe one input at a time across a local interval, holding the realized
+// disturbance fixed. This measures the rule's response, not historical causality.
+export function sensitivities(model, prior, policy, shock, target) {
+  const m = models[model];
+  const inputs = prior.concat(policy);
+  const output = (xs) =>
+    bound(m.advance(xs.slice(0, 4), xs.slice(4), shock)[target]);
+  const links = [];
+  inputs.forEach((v, j) => {
+    const low = [...inputs],
+      high = [...inputs];
+    low[j] = bound(v - 5);
+    high[j] = bound(v + 5);
+    const effect = output(high) - output(low);
+    if (Math.abs(effect) > 1e-8)
+      links.push({ j, name: [...m.labels, ...m.controls][j], effect });
+  });
+  if (shock) {
+    const effect =
+      output(inputs) - bound(m.advance(prior, policy, false)[target]);
+    if (effect) links.push({ j: 6, name: m.shock, effect });
+  }
+  return links;
+}
+// An illustrative local dependency, not an independent regional simulation.
+export function hub(model, i, values) {
+  const [, , , role, a, b] = models[model].places[i];
+  const usable = (j) =>
+    model === "net" && j === 1 ? 100 - values[j] : values[j];
+  const label = (j) =>
+    model === "net" && j === 1 ? "Free queue space" : models[model].labels[j];
+  return {
+    role,
+    drivers: [label(a), label(b)],
+    score: (2 * usable(a) + usable(b)) / 3,
   };
 }

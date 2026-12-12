@@ -1,0 +1,560 @@
+import { models, sensitivities, hub } from "./models.js";
+import { create, defaults, pack, restore, seek, horizon } from "./engine.js";
+import { planet } from "./planet.js";
+const $ = (id) => document.getElementById(id);
+const icon = (n) =>
+  `<svg class="icon" aria-hidden="true"><use href="assets/icons.svg#${n}"/></svg>`;
+const escape = (s) =>
+  s
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+const click = (id, fn) => ($(id).onclick = fn);
+for (const b of document.querySelectorAll("[data-icon]")) {
+  b.innerHTML = icon(b.dataset.icon) + b.innerHTML;
+  if (b.title) b.ariaLabel = b.title;
+}
+function stars() {
+  const c = $("stars"),
+    ctx = c.getContext("2d");
+  c.width = innerWidth;
+  c.height = innerHeight;
+  let seed = 17;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < (c.width * c.height) / 460; i++) {
+    const x = random() * c.width,
+      y = random() * c.height,
+      k = random() ** 5;
+    ctx.fillStyle = "rgba(235,226,209," + (0.12 + k * 0.65) + ")";
+    ctx.beginPath();
+    ctx.arc(x, y, 0.4 + k * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+stars();
+window.addEventListener("resize", stars);
+let u = create("rome", "Universe 01"),
+  worlds = [u],
+  timer,
+  speed = 1,
+  timeout,
+  cleanup;
+const m = () => models[u.model],
+  frame = () => u.frames[u.cursor];
+const globe = planet($("world"), region);
+const dialog = document.querySelector("dialog");
+function stop() {
+  clearInterval(timer);
+  timer = null;
+  status();
+}
+function status() {
+  $("status").textContent = timer
+    ? "Running"
+    : u.cursor === horizon
+      ? "End of run"
+      : "Paused";
+  $("play").innerHTML = icon(timer ? "pause" : "play");
+  $("play").title = timer ? "Pause" : "Play";
+  $("play").ariaLabel = $("play").title;
+}
+function play() {
+  if (timer) return stop();
+  if (u.cursor === horizon) seek(u, 0);
+  timer = setInterval(() => move(u.cursor + 1), 1600 / speed);
+  render();
+}
+function move(t) {
+  seek(u, t);
+  if (t === horizon) stop();
+  render();
+}
+function notify(text) {
+  clearTimeout(timeout);
+  $("toast").textContent = text;
+  timeout = setTimeout(() => ($("toast").textContent = ""), 3500);
+}
+function modal(title, content) {
+  stop();
+  cleanup?.();
+  cleanup = null;
+  $("heading").textContent = title;
+  $("body").innerHTML = content + '<p role="alert" id="error"></p>';
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+}
+function fail(msg) {
+  $("error").textContent = msg;
+  $("error").scrollIntoView();
+}
+function close() {
+  dialog.close();
+}
+dialog.onclose = () => {
+  cleanup?.();
+  cleanup = null;
+};
+click("close", close);
+function eventList(start, end) {
+  let html = "";
+  for (let t = start; t >= end; t--) {
+    const f = u.frames[t];
+    html += `<button class="event" data-t="${t}"><i>${icon(f.shock ? "zap" : m().icons[f.i ?? 2])}</i><span><small>${m().date(t)}</small>${f.title}</span></button>`;
+  }
+  return html;
+}
+function render() {
+  const t = u.cursor;
+  status();
+  $("universe").innerHTML =
+    icon("git-fork") + escape(u.name) + icon("chevron-down");
+  $("title").textContent = m().title;
+  $("question").textContent = m().question;
+  $("metrics").innerHTML = m()
+    .labels.map(
+      (label, i) =>
+        `<button class="metric" data-rule="${i}">${icon(m().icons[i])}${label}<b>${Math.round(frame().values[i])}</b><span class="bar"><i style="width:${frame().values[i]}%"></i></span></button>`,
+    )
+    .join("");
+  $("events").innerHTML = eventList(t, Math.max(0, t - 3));
+  $("all").innerHTML = "View timeline " + icon("arrow-right");
+  $("date").textContent = m().date(t);
+  $("scrub").value = t;
+  $("scrub").style.setProperty("--progress", (t / horizon) * 100 + "%");
+  $("scrub").ariaValueText = m().date(t);
+  $("ticks").innerHTML = [0, 10, 20, 30, 40]
+    .map((k) => "<span>" + m().date(k).replace(" CE", "") + "</span>")
+    .join("");
+  $("back").disabled = t === 0;
+  $("forward").disabled = t === horizon;
+  $("branch").disabled = t === horizon || t < u.fork;
+  $("branch").title =
+    t < u.fork
+      ? "Select the ancestor to branch earlier"
+      : t === horizon
+        ? "Rewind to branch"
+        : "Branch reality";
+  globe.display(m(), u.model, frame(), t);
+}
+function select(world) {
+  stop();
+  u = world;
+  render();
+  close();
+}
+function add(world) {
+  if (worlds.length >= 100)
+    return fail("Workspace full. Export or remove a leaf universe first.");
+  worlds.push(world);
+  select(world);
+}
+click("home", () => window.scrollTo({ top: 0 }));
+click("play", play);
+click("back", () => {
+  stop();
+  move(u.cursor - 1);
+});
+click("forward", () => {
+  stop();
+  move(u.cursor + 1);
+});
+click("speed", () => {
+  speed = speed === 4 ? 1 : speed * 2;
+  $("speed").textContent = speed + "×";
+  if (timer) {
+    stop();
+    play();
+  }
+});
+$("scrub").oninput = (e) => {
+  stop();
+  move(+e.target.value);
+};
+document.onvisibilitychange = () => {
+  if (document.hidden) stop();
+};
+click("more", () => globe.scale(1.13));
+click("less", () => globe.scale(1 / 1.13));
+click("focus", () => {
+  const on = document.body.classList.toggle("observe");
+  $("focus").innerHTML = icon(on ? "minimize" : "maximize");
+  $("focus").ariaLabel = $("focus").title = on
+    ? "Exit observation mode"
+    : "Observation mode";
+});
+document.addEventListener("keydown", (e) => {
+  if (
+    e.key === "Escape" &&
+    !dialog.open &&
+    document.body.classList.contains("observe")
+  )
+    $("focus").click();
+});
+click("layer", () => {
+  modal(
+    "Planet layers",
+    `<div class="row">${["Activity", "Places", "Terrain"].map((n) => `<button class="outline" data-mode="${n}">${n}</button>`).join("")}</div>
+<p>Activity scales illustrative lights with the average of ${u.model === "rome" ? "stability, trade and infrastructure" : "service capacity, offline reach and unused queue space"}. Places shows hubs without the light texture and adds labels when zoomed in on wide screens. Terrain hides both.</p>
+<p>The modern night texture is a visual proxy, not historical settlement data. Marker diameters follow fictional local indices derived from two global variables. Select a hub to see the weights. Sun and clouds advance with each step for illustration. The 2D map uses markers only.</p>
+<h3>Inspect a location</h3>${m()
+      .places.map(
+        ([name], i) =>
+          `<button data-place="${i}">${icon("map-pin")}${name}</button>`,
+      )
+      .join("")}`,
+  );
+});
+function region(i) {
+  const [name, lat, lon] = m().places[i];
+  const { role, drivers, score } = hub(u.model, i, frame().values);
+  const series = u.frames
+    .slice(0, u.cursor + 1)
+    .map((f) => hub(u.model, i, f.values).score);
+  const bars = series.map((v) => `<i style="height:${v}%"></i>`).join("");
+  modal(
+    name,
+    `<small>${lat}° N · ${Math.abs(lon)}° ${lon < 0 ? "W" : "E"}</small><p>Approximate city center · fictional observation point</p>
+<h3>${role} · ${Math.round(score)} / 100</h3>
+<div class="series" aria-hidden="true">${bars}</div>
+<p>${m().date(0)} → ${m().date(u.cursor)} · ${Math.round(series[0])} → ${Math.round(score)}</p>
+<p>The local index weights ${drivers[0]} twice as heavily as ${drivers[1]}. This fictional role illustrates exposure to global changes. Local populations and borders are not modeled.</p>
+<button class="outline" id="locate">Center globe</button><button id="legend">Layer key</button>`,
+  );
+  if ($("world").classList.contains("flat")) $("locate").remove();
+  else
+    click("locate", () => {
+      globe.focus(i);
+      close();
+    });
+  click("legend", () => $("layer").click());
+}
+click("settings", () => {
+  modal(
+    "Settings",
+    `<label>Globe resolution<select id="quality"><option value="1">Adaptive</option><option value=".6">Low</option><option value="1.25">High</option></select></label><p>Local simulation · no AI requests or remote saving. Settings apply to this session.</p><a href="classic.html" target="_blank" rel="noopener">Open Classic Lab and v1 archives ↗</a>`,
+  );
+  $("quality").value = $("world").dataset.q || 1;
+  $("quality").onchange = (e) => {
+    globe.resolution(+e.target.value);
+    $("world").dataset.q = e.target.value;
+  };
+});
+function assumptions(key = u.model) {
+  const model = models[key];
+  return `<small>Context</small><p>${model.context} ${model.source ? `<a href="${model.source}" target="_blank" rel="noopener">Britannica ↗</a>` : ""}</p><small>Fictional divergence</small><p>${model.premise}</p>
+<small>Model assumptions · ${model.unit} per step</small><p>All values are fictional indices from 0 to 100. Rules use the previous snapshot and clamp results to this range. Coefficients are speculative. No predictive confidence is implied.</p>${model.labels.map((n, i) => `<h3>${n}</h3><p>${model.rules[i]}</p>`).join("")}`;
+}
+function info() {
+  modal("Context & assumptions", assumptions());
+}
+click("info", info);
+click("rules", info);
+function library() {
+  modal(
+    "Scenario library",
+    Object.entries(models)
+      .map(
+        ([id, a]) =>
+          `<div class="item"><small>${a.family} · ${a.unit} / step</small><h3>${a.question}</h3><p>${a.premise}</p><button class="primary" data-start="${id}">Configure universe</button></div>`,
+      )
+      .join("") +
+      `<p><a href="classic.html#library" target="_blank" rel="noopener">All 40 Classic scenarios ↗</a> · <a href="classic.html#lab" target="_blank" rel="noopener">Create a custom scenario ↗</a></p>`,
+  );
+}
+click("library", library);
+function slider(title, id, v, max = 100) {
+  return `<label>${title}<input type="range" min="0" max="${max}" id="${id}" value="${v}"><output>${v}</output></label>`;
+}
+function configure(key, branch) {
+  const a = models[key],
+    cfg = branch ? u.config : defaults(key);
+  let number = worlds.length + 1,
+    name;
+  do {
+    name = "Universe " + String(number++).padStart(2, "0");
+  } while (worlds.some((w) => w.name === name));
+  modal(
+    branch ? "Branch reality" : "Create reality",
+    `<h3>${a.question}</h3>
+<p>${branch ? "Fork " + escape(u.name) + " at " + a.date(u.cursor) + ". Changes apply next step." : a.premise}</p>
+<form id="config"><label>Name<input id="name" required maxlength="60" value="${name}"></label>
+${branch ? "" : `<small>Initial indices · ${a.date(0)}</small>${a.labels.map((n, i) => slider(n, "v" + i, cfg.initial[i])).join("")}<label>Seed<input type="number" min="0" max="999999" required id="seed" value="42"></label>`}
+<small>Policy</small>${a.controls.map((n, i) => slider(n, "p" + i, cfg.policy[i])).join("")}
+${slider("Shock risk (%)", "risk", cfg.risk, 30)}
+<p>${a.shock} can occur each step when ${key === "rome" ? "trade exceeds 40" : "offline reach is at least 20"}. Zero disables random shocks.</p>
+${branch ? `<label>Force ${a.shock} next step<input type="checkbox" id="manual" ${a.eligible(frame().values) ? "" : "disabled"}></label>` : ""}
+<button class="primary">${branch ? "Create branch" : "Enter Observatory"}</button></form>
+<details><summary>Inspect context and rules</summary>${assumptions(key)}</details>`,
+  );
+  $("config").onsubmit = (e) => {
+    e.preventDefault();
+    const num = (id) => +$(id).value;
+    try {
+      add(
+        create(
+          key,
+          $("name").value,
+          {
+            initial: branch
+              ? cfg.initial
+              : a.labels.map((_, i) => num("v" + i)),
+            policy: [num("p0"), num("p1")],
+            seed: branch ? cfg.seed : num("seed"),
+            risk: num("risk"),
+          },
+          branch ? u : null,
+          branch && $("manual").checked,
+        ),
+      );
+    } catch {
+      fail("Use a nonempty name and valid model settings.");
+    }
+  };
+}
+document.oninput = (e) => {
+  if (
+    e.target.type === "range" &&
+    e.target.nextElementSibling?.tagName === "OUTPUT"
+  )
+    e.target.nextElementSibling.value = e.target.value;
+};
+click("branch", () => configure(u.model, true));
+function policy(w) {
+  const a = models[w.model];
+  return (
+    a.controls.map((n, i) => n + " " + w.config.policy[i]).join(" · ") +
+    " · Risk " +
+    w.config.risk +
+    "%" +
+    (w.manual ? " · Forced " + a.shock : "")
+  );
+}
+click("conditions", () => {
+  modal(
+    "Scenario conditions",
+    `<small>${escape(u.name)} · seed ${u.config.seed}</small><h3>${policy(u)}</h3><p>Active after ${m().date(u.fork)}. Change policy by branching, or set new initial conditions in a separate universe.</p>
+<div class="row">${$("branch").disabled ? "" : '<button class="primary" data-fork>Branch reality</button>'}<button class="outline" data-start="${u.model}">New initial conditions</button></div>${assumptions()}`,
+  );
+});
+function history() {
+  modal(
+    "Timeline · " + u.name,
+    `<button class="outline" data-jump="0">${icon("rotate-ccw")}Return to start</button>${eventList(u.frames.length - 1, 0)}`,
+  );
+}
+click("all", history);
+click("history", history);
+function owner(w, t) {
+  while (w.parent && t <= w.fork) w = worlds.find((x) => x.id === w.parent);
+  return w;
+}
+function links(t, i, w) {
+  const f = u.frames[t];
+  const effects = sensitivities(
+    w.model,
+    u.frames[t - 1].values,
+    w.config.policy,
+    !!f.shock,
+    i,
+  );
+  return `<small>Drivers · ${m().date(t - 1)} → ${m().date(t)}</small>
+<div class="drivers">${effects.map(({ name, j, effect }) => `<button ${j < 4 ? `data-cause="${j}" data-at="${t - 1}"` : "disabled"}>${name} <b>${effect > 0 ? "+" : "−"} →</b> ${m().labels[i]}</button>`).join("") || "No local sensitivity within this range."}</div>
+<details><summary>How to trace a change</summary><p>Follow a variable back one step by selecting it. Each sign shows how the outcome responds when that input ranges from five points below to five above its prior value, within 0–100. Other inputs stay fixed. A shock link compares occurrence with absence. Thresholds and caps can hide an influence. Policy and shock links are endpoints.</p></details>`;
+}
+function inspect(t, i) {
+  const f = u.frames[t],
+    prior = u.frames[t - 1],
+    w = owner(u, t);
+  modal(
+    "Causal inspector",
+    `<small>${m().date(t)} · ${f.shock || "Modeled"} event</small><h3>${f.title}</h3>
+<p>${policy(w)}</p>
+${m()
+  .labels.map(
+    (n, j) =>
+      `<button class="${i === j ? "outline" : ""}" data-cause="${j}" data-at="${t}">${n} ${prior ? Math.round(prior.values[j]) + " → " : ""}${Math.round(f.values[j])}</button>`,
+  )
+  .join("")}
+<p>${t ? m().rules[i] : m().premise}</p>
+${t ? links(t, i, w) : ""}
+<p>Fictional model · rounded indices. Relationships and magnitudes are uncertain. Branch from the prior state to test an alternative.</p>
+<button class="primary" data-jump="${t}">Go to snapshot</button>${t > u.fork ? `<button data-before="${t - 1}">Branch before event</button>` : ""}`,
+  );
+}
+function tree() {
+  modal(
+    "Multiverse",
+    `<p>Select a universe to resume its own clock. Compare uses a shared time without advancing either run.</p>` +
+      worlds
+        .map((w, i) => {
+          const parent = worlds.find((x) => x.id === w.parent);
+          return `<div class="item"><small>${parent ? "↳ " + escape(parent.name) + " · " + models[w.model].date(w.fork) : "Origin"} ${w === u ? " · Active" : ""}</small><h3>${escape(w.name)} · ${models[w.model].date(w.cursor)}</h3>${models[w.model].title}
+<div class="row"><button class="outline" data-select="${i}">Open</button>${u !== w && u.model === w.model ? `<button data-compare="${i}">Compare</button>` : ""}<button data-rename="${i}">Rename</button>${w !== u && !worlds.some((x) => x.parent === w.id) ? `<button data-remove="${i}">Remove</button>` : ""}</div></div>`;
+        })
+        .join("") +
+      '<button id="new">+ New universe</button>',
+  );
+  click("new", library);
+}
+click("tree", tree);
+click("universe", tree);
+function compare(other) {
+  const pair = [u, other].map((w) => structuredClone(w));
+  pair.forEach((w) => seek(w, horizon));
+  const diff = pair[0].frames.findIndex((f, i) =>
+    f.values.some((v, j) => v !== pair[1].frames[i].values[j]),
+  );
+  modal(
+    "Compare realities",
+    `<p>${diff < 0 ? "Identical outcomes across this horizon." : "First different snapshot · " + m().date(diff)}</p>
+<input aria-label="Comparison time" id="sync" style="width:100%" type="range" min="0" max="${horizon}" value="${diff < 0 ? u.cursor : diff}"><h3 id="when"></h3><div class="compare">${pair.map((w, i) => `<div><small>${escape(w.name)}</small><div class="mini"><div class="planet" id="map${i}"></div></div><div id="result${i}"></div><p>After ${m().date(w.fork)} · ${policy(w)}</p></div>`).join("")}</div>
+<details><summary>Underlying causes and rules</summary>${assumptions()}</details>`,
+  );
+  const maps = pair.map((_, i) => planet($("map" + i), null, true));
+  cleanup = () => maps.forEach((p) => p.dispose());
+  function sync() {
+    const t = +$("sync").value;
+    $("when").textContent = m().date(t);
+    pair.forEach((w, i) => {
+      const f = w.frames[t];
+      maps[i].display(m(), w.model, f, t);
+      $("result" + i).innerHTML =
+        m()
+          .labels.map((n, j) => n + " · " + Math.round(f.values[j]))
+          .join("<br>") +
+        "<h3>" +
+        f.title +
+        "</h3>" +
+        (t ? m().rules[f.i] : m().premise);
+    });
+  }
+  $("sync").oninput = sync;
+  sync();
+}
+const prefix = "genesis:v1:";
+function archive() {
+  modal(
+    "Reality archives",
+    `<p>Save and export include every open universe. Loading replaces this workspace. Save current work first.</p>
+<div class="row"><button id="download" class="outline">Export JSON</button><button id="import">Import JSON</button><input id="file" type="file" accept=".json" hidden></div><div id="saved"></div><p><a href="classic.html#archives" target="_blank" rel="noopener">Open v1 archives ↗</a></p>`,
+  );
+  click("download", () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob([pack(worlds, u)], { type: "application/json" }),
+    );
+    a.download = "genesis.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+  click("import", () => $("file").click());
+  $("file").onchange = async () => {
+    try {
+      const f = $("file").files[0];
+      if (!f) return;
+      if (f.size > 200000) throw Error();
+      load(await f.text());
+    } catch {
+      fail("Invalid or oversized Genesis file.");
+    }
+  };
+  try {
+    const keys = Object.keys(localStorage)
+      .filter((k) => k.startsWith(prefix))
+      .sort()
+      .reverse();
+    if (!keys.length) $("saved").textContent = "No local saves yet.";
+    for (const key of keys) {
+      const row = document.createElement("div");
+      row.className = "item";
+      try {
+        const { active } = restore(localStorage.getItem(key));
+        row.textContent =
+          active.name +
+          " · " +
+          models[active.model].date(active.cursor) +
+          " · " +
+          new Date(+key.slice(prefix.length)).toLocaleString();
+        const open = document.createElement("button");
+        open.textContent = "Load";
+        open.onclick = () => load(localStorage.getItem(key));
+        row.append(open);
+      } catch {
+        row.textContent = "Unreadable archive";
+      }
+      const del = document.createElement("button");
+      del.textContent = "Delete";
+      del.onclick = () => {
+        if (confirm("Delete this local save?")) {
+          localStorage.removeItem(key);
+          archive();
+        }
+      };
+      row.append(del);
+      $("saved").append(row);
+    }
+  } catch {
+    fail("Storage unavailable. Use JSON export.");
+  }
+}
+function load(raw) {
+  try {
+    const data = restore(raw);
+    if (!confirm("Replace open universes with this experiment?")) return;
+    worlds = data.worlds;
+    select(data.active);
+  } catch {
+    fail("Invalid or incompatible Genesis experiment.");
+  }
+}
+click("archive", archive);
+click("save", () => {
+  try {
+    localStorage.setItem(prefix + Date.now(), pack(worlds, u));
+    notify("Experiment saved to Archives");
+  } catch {
+    notify("Local storage unavailable. Export JSON in Archives.");
+  }
+});
+document.addEventListener("click", (e) => {
+  const d = e.target.closest("button")?.dataset;
+  if (!d) return;
+  if (d.start) configure(d.start, false);
+  if (d.fork !== undefined) configure(u.model, true);
+  if (d.mode) {
+    globe.layer(d.mode);
+    $("layer").innerHTML = icon("layers") + d.mode;
+    close();
+  }
+  if (d.place) region(+d.place);
+  if (d.rule) inspect(u.cursor, +d.rule);
+  if (d.t) inspect(+d.t, u.frames[d.t].i ?? 0);
+  if (d.cause) inspect(+d.at, +d.cause);
+  if (d.jump) {
+    move(+d.jump);
+    close();
+  }
+  if (d.before) {
+    move(+d.before);
+    configure(u.model, true);
+  }
+  if (d.select) select(worlds[d.select]);
+  if (d.compare) compare(worlds[d.compare]);
+  if (d.rename) {
+    const name = prompt("Universe name", worlds[d.rename].name)?.trim();
+    if (name && name.length <= 60) {
+      worlds[d.rename].name = name;
+      render();
+      tree();
+    } else if (name !== undefined) fail("Use 1–60 characters.");
+  }
+  if (
+    d.remove &&
+    confirm("Remove from workspace? Saved experiments are unchanged.")
+  ) {
+    worlds.splice(+d.remove, 1);
+    tree();
+  }
+});
+move(4);
