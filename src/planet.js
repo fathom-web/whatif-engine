@@ -103,6 +103,7 @@ export function planet(host, inspect, small = false) {
     drift = 0,
     model,
     values,
+    grain,
     id,
     renderer,
     ready = false;
@@ -182,6 +183,7 @@ export function planet(host, inspect, small = false) {
       points[i] = [px * 600, py * 600];
       const pin = document.createElement(small ? "span" : "button");
       pin.className = "pin";
+      if (grain?.cities[i].deficit > 0) pin.classList.add("shortage");
       pin.style.cssText = `left:${px * 100}%;top:${py * 100}%;--size:${4 + hub(id, i, values).score * (i ? 0.085 : 0.14)}px`;
       pin.title = name;
       pin.ariaLabel = "Inspect " + name;
@@ -198,7 +200,8 @@ export function planet(host, inspect, small = false) {
       }
       markers.append(pin);
     });
-    if (renderer && mode === "Activity") drawLinks(links, points, id, values);
+    if (renderer && mode === "Activity")
+      drawLinks(links, points, id, values, grain);
   }
   let drag;
   canvas.onpointerdown = (e) => {
@@ -243,6 +246,7 @@ export function planet(host, inspect, small = false) {
       model = m;
       id = key;
       values = frame.values;
+      grain = frame.grain;
       drift = t * 0.002;
       sun = (t - 4) * 0.25 - 0.09;
       draw();

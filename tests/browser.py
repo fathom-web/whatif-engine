@@ -43,6 +43,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         assert overlay()==original
         hit('#atlas')
         assert page.locator('.connection').count()==6
+        assert page.locator('.reserve').count()==5
+        assert page.locator('.shipment').count()==3
         hit('.connection >> nth=0 >> button >> nth=0')
         assert page.locator('.series i').count()==5
         hit('#close')
@@ -80,10 +82,16 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         hit('#close')
         hit('#branch')
         page.fill('#name','Trade shock')
+        page.select_option('#closed','0')
         page.check('#manual')
         hit('#config button')
         hit('#forward')
         assert 'blockade' in page.inner_text('#events')
+        hit('#atlas')
+        assert 'Rome is isolated' in page.inner_text('#body')
+        hit('.reserve[data-place="0"]')
+        assert 'Imports' in page.inner_text('.ledger')
+        hit('#close')
         hit('#tree')
         hit('[data-select="1"]')
         hit('#forward')
@@ -91,6 +99,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         hit('#tree')
         hit('[data-compare="2"]')
         assert 'First different snapshot' in page.inner_text('#body')
+        assert page.locator('.compare .reserve').count()==10
         page.locator('#sync').press('ArrowRight')
         hit('#close')
         saved=overlay()

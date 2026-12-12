@@ -1,3 +1,4 @@
+import { balances, localHistory, shipping, isolation } from "./grain-ui.js";
 import { trace } from "./overlays.js";
 import { models, sensitivities, hub, network } from "./models.js";
 import { create, defaults, pack, restore, seek, horizon } from "./engine.js";
@@ -59,6 +60,7 @@ function stop() {
   status();
 }
 function status() {
+  document.body.classList.toggle("running", !!timer);
   $("status").textContent = timer
     ? "Running"
     : u.cursor === horizon
@@ -126,22 +128,24 @@ click("atlas", () => {
   const values = frame().values;
   const limit = u.model === "rome" ? 1 : 2;
   const names = m().places.map((p) => p[0]);
+  const grain = frame().grain;
   const routes = network(u.model, values)
     .map(({ from, to, capacity }) => {
+      if (grain?.closed === from || grain?.closed === to) capacity = 0;
       const constraints = [from, to].map((i) => names[i]);
       const scores = [from, to].map((i) => hub(u.model, i, values).score);
       const binding = constraints
         .filter((_, i) => scores[i] === Math.min(...scores))
         .join(" + ");
       return `<div class="connection"><div><button data-place="${from}">${names[from]}</button> ↔ <button data-place="${to}">${names[to]}</button></div><b>${Math.round(capacity)}</b>
-    <div class="bar"><i style="width:${capacity}%"></i></div><span>Hub constraint · ${binding}</span></div>`;
+    <div class="bar"><i style="width:${capacity}%"></i></div><span>${grain?.closed === from || grain?.closed === to ? "Closed" : "Hub constraint · " + binding}</span></div>`;
     })
     .join("");
   modal(
     atlasLabel(),
     `<img class="illustration" alt="${u.model === "rome" ? "Thomas Cole’s imagined classical empire" : "A modern city seen from orbit at night"}" src="${artwork[u.model]}"><p class="credit">${u.model === "rome" ? "Illustration · Thomas Cole, The Consummation of Empire (1836)" : "Illustration · NASA, ISS035-E-8010"}</p><small>${m().date(u.cursor)} · Schematic network</small>
-  <p>Each link uses the lower of its two hub indices, scaled by ${m().labels[limit].toLowerCase()} (${Math.round(values[limit])} / 100). Stronger links appear brighter and thicker. Select a city to inspect its history.</p>${routes}
-  <p>Fictional capacity indices, 0–100. Links illustrate model constraints and do not feed back into the simulation.</p>`,
+  ${grain ? shipping(grain) : ""}<h3>Route capacities</h3><p>Each link uses the lower of its two hub indices, scaled by ${m().labels[limit].toLowerCase()} (${Math.round(values[limit])} / 100). Stronger links appear brighter and thicker. Select a city to inspect its history.</p>${routes}
+  <p>Fictional capacity indices, 0–100. The routes are schematic and do not represent measured traffic.</p>`,
   );
 });
 function render() {
@@ -239,7 +243,7 @@ click("layer", () => {
     "Planet layers",
     `<div class="row">${["Activity", "Places", "Terrain"].map((n) => `<button class="outline" data-mode="${n}">${n}</button>`).join("")}</div>
 <p>Activity scales illustrative lights with the average of ${u.model === "rome" ? "stability, trade and infrastructure" : "service capacity, offline reach and unused queue space"}. Places shows hubs without the light texture and adds labels when zoomed in on wide screens. Terrain hides both.</p>
-<p>The Activity arcs show fictional network capacity. Open the regional atlas for the limiting factors. The modern night texture is a visual proxy, not historical settlement data. Marker diameters follow fictional local indices derived from two global variables. Select a hub to see the weights. Sun and clouds advance with each step for illustration. The 2D map uses markers only.</p>
+<p>The Activity arcs show fictional network capacity. In Rome, teal lines indicate grain shipments. Red hubs have unmet grain demand. Open the regional atlas for the limiting factors. The modern night texture is a visual proxy, not historical settlement data. Marker diameters follow fictional local indices derived from two global variables. Select a hub to see the weights. Sun and clouds advance with each step for illustration. The 2D map uses markers only.</p>
 <h3>Inspect a location</h3>${m()
       .places.map(
         ([name], i) =>
@@ -258,12 +262,12 @@ function region(i) {
   modal(
     name,
     `<small>${lat}° N · ${Math.abs(lon)}° ${lon < 0 ? "W" : "E"}</small><p>Approximate city center · fictional observation point</p>
+${frame().grain ? localHistory(u.frames, u.cursor, i) : `<div class="series" aria-hidden="true">${bars}</div><p>${m().date(0)} → ${m().date(u.cursor)} · ${Math.round(series[0])} → ${Math.round(score)}</p>`}
 <h3>${role} · ${Math.round(score)} / 100</h3>
-<div class="series" aria-hidden="true">${bars}</div>
-<p>${m().date(0)} → ${m().date(u.cursor)} · ${Math.round(series[0])} → ${Math.round(score)}</p>
 <p>The local index weights ${drivers[0]} twice as heavily as ${drivers[1]}. This fictional role illustrates exposure to global changes. Local populations and borders are not modeled.</p>
 <button class="outline" id="locate">Center globe</button><button id="legend">Layer key</button>`,
   );
+  if (frame().grain) click("supply-view", () => $("atlas").click());
   if ($("world").classList.contains("flat")) $("locate").remove();
   else
     click("locate", () => {
@@ -329,6 +333,7 @@ function configure(key, branch) {
 <form id="config"><label>Name<input id="name" required maxlength="60" value="${name}"></label>
 ${branch ? "" : `<small>Initial indices · ${a.date(0)}</small>${a.labels.map((n, i) => slider(n, "v" + i, cfg.initial[i])).join("")}<label>Seed<input type="number" min="0" max="999999" required id="seed" value="42"></label>`}
 <small>Policy</small>${a.controls.map((n, i) => slider(n, "p" + i, cfg.policy[i])).join("")}
+${key === "rome" ? isolation(cfg.closed) : ""}
 ${slider("Shock risk (%)", "risk", cfg.risk, 30)}
 <p>${a.shock} can occur each step when ${key === "rome" ? "trade exceeds 40" : "offline reach is at least 20"}. Zero disables random shocks.</p>
 ${branch ? `<label>Force ${a.shock} next step<input type="checkbox" id="manual" ${a.eligible(frame().values) ? "" : "disabled"}></label>` : ""}
@@ -350,6 +355,7 @@ ${branch ? `<label>Force ${a.shock} next step<input type="checkbox" id="manual" 
             policy: [num("p0"), num("p1")],
             seed: branch ? cfg.seed : num("seed"),
             risk: num("risk"),
+            ...(key === "rome" ? { closed: num("closed") } : {}),
           },
           branch ? u : null,
           branch && $("manual").checked,
@@ -375,6 +381,9 @@ function policy(w) {
     " · Risk " +
     w.config.risk +
     "%" +
+    (w.config.closed >= 0
+      ? " · Isolated " + a.places[w.config.closed][0]
+      : "") +
     (w.manual ? " · Forced " + a.shock : "")
   );
 }
@@ -461,8 +470,10 @@ click("universe", tree);
 function compare(other) {
   const pair = [u, other].map((w) => structuredClone(w));
   pair.forEach((w) => seek(w, horizon));
-  const diff = pair[0].frames.findIndex((f, i) =>
-    f.values.some((v, j) => v !== pair[1].frames[i].values[j]),
+  const diff = pair[0].frames.findIndex(
+    (f, i) =>
+      f.values.some((v, j) => v !== pair[1].frames[i].values[j]) ||
+      JSON.stringify(f.grain) !== JSON.stringify(pair[1].frames[i].grain),
   );
   modal(
     "Compare realities",
@@ -485,6 +496,7 @@ function compare(other) {
               `<div class="metric">${n} <b>${Math.round(f.values[j])}</b>${trace(w.frames, t, j)}</div>`,
           )
           .join("") +
+        (f.grain ? balances(f.grain) : "") +
         "<h3>" +
         f.title +
         "</h3>" +

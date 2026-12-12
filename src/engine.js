@@ -1,5 +1,6 @@
+import { granaries, supply } from "./grain.js";
 import { models, step } from "./models.js";
-export const version = "genesis-1",
+export const version = "genesis-2",
   horizon = 40;
 function check(ok) {
   if (!ok) throw Error("Invalid or incompatible experiment");
@@ -28,15 +29,20 @@ export function seek(u, t) {
   int(t, horizon);
   while (u.frames.length <= t) {
     const k = u.frames.length;
-    u.frames.push(
-      step(
-        u.model,
-        u.frames[k - 1].values,
-        u.config,
-        k,
-        k === u.fork + 1 && u.manual,
-      ),
+    const frame = step(
+      u.model,
+      u.frames[k - 1].values,
+      u.config,
+      k,
+      k === u.fork + 1 && u.manual,
     );
+    if (u.model === "rome")
+      frame.grain = supply(
+        u.frames[k - 1].grain,
+        frame.values,
+        u.config.closed,
+      );
+    u.frames.push(frame);
   }
   u.cursor = t;
   return u.frames[t];
@@ -65,6 +71,15 @@ function build(spec, parent) {
     risk: int(config.risk, 30),
     seed: int(config.seed, 999999),
   };
+  if (model === "rome") {
+    cfg.closed = config.closed === undefined ? -1 : config.closed;
+    check(
+      cfg.closed === -1 ||
+        (Number.isInteger(cfg.closed) &&
+          cfg.closed >= 0 &&
+          cfg.closed < models.rome.places.length),
+    );
+  } else check(config.closed === undefined);
   if (parent)
     check(
       parent.config.initial.every((v, i) => v === cfg.initial[i]) &&
@@ -77,6 +92,7 @@ function build(spec, parent) {
           values: [...cfg.initial],
           title: model === "rome" ? "Imperial compact signed" : "Global outage",
           shock: "",
+          ...(model === "rome" ? { grain: granaries() } : {}),
         },
       ];
   check(!manual || models[model].eligible(frames[fork].values));
@@ -127,7 +143,7 @@ export function restore(raw) {
   check(typeof raw === "string" && raw.length < 200000);
   const data = JSON.parse(raw);
   check(
-    data.version === version &&
+    [version, "genesis-1"].includes(data.version) &&
       Array.isArray(data.worlds) &&
       data.worlds.length <= 100,
   );
@@ -137,6 +153,7 @@ export function restore(raw) {
     check(
       (spec.parent === null || parent) && !worlds.some((x) => x.id === spec.id),
     );
+    if (data.version === "genesis-1") check(spec.config.closed === undefined);
     const u = build(spec, parent);
     check(u.id === spec.id && spec.end >= u.fork && spec.cursor <= spec.end);
     seek(u, spec.end);
