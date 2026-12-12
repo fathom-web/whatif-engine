@@ -52,9 +52,12 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         hit('#focus')
         if not mobile:
             pin=page.locator('.pin').first
-            before=pin.bounding_box()
+            before=pin.evaluate('el=>el.style.left')
             page.locator('#world').press('ArrowRight')
-            assert pin.bounding_box()['x']!=before['x']
+            page.wait_for_function("before=>document.querySelector('#world .pin')?.style.left !== before && !!document.querySelector('#world .pin')",arg=before)
+            pin.focus()
+            pin.press('ArrowLeft')
+            assert pin.evaluate('el=>el === document.activeElement && el.style.left')==before
             hit('#more')
             hit('#less')
         hit('#library')
