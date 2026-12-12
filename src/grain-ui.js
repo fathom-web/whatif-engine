@@ -40,9 +40,46 @@ export function shipping(grain) {
  ${grain.closed >= 0 ? `<p class="loss">${name(grain.closed)} is isolated from trade.</p>` : ""}
  ${active.length ? active.map((r) => `<p class="shipment">${name(r.from)} → ${name(r.to)} <b>${amount(r.flow)}</b></p>`).join("") : "<p>No transfers this step.</p>"}
  <details><summary>How grain moves</summary><p>Each decade loses 8% of stored grain. Harvest equals base yield × (0.75 + infrastructure / 250), reduced by 30% of the previous unmet demand fraction. Cities keep two steps of demand before sharing surplus. Routes carry up to 0.4 lots per capacity point. Closing a hub stops all its shipments. Concurrent requests scale down to available surplus and storage targets. Cities then consume up to demand.</p>
- <p>These are fictional lots. Grain affects the next local harvest, without changing global indices. Display values are rounded.</p></details>`
+ <p>These are fictional lots. Shortages reduce the next local harvest. With grain feedback enabled, empire-wide unmet demand also reduces stability the next decade. Display values are rounded.</p></details>`
   );
 }
 export function isolation(selected) {
   return `<label>Isolate a trade hub<select id="closed"><option value="-1">All routes open</option>${models.rome.places.map(([n], i) => `<option value="${i}" ${selected === i ? "selected" : ""}>${n}</option>`).join("")}</select></label><p>An isolated city can still harvest and consume grain. All imports and exports stop from the next step.</p>`;
+}
+
+export function preview(rows, opening, previouslyClosed, city) {
+  const end = rows.at(-1),
+    date = models.rome.date;
+  const max = Math.max(1, ...rows.flatMap((r) => r.paths.map((p) => p.stock)));
+  const scale = Math.ceil(max / 10) * 10;
+  const move = opening ? "Reopen" : "Isolate";
+  const labels = ["Keep policy", move + " " + name(city)];
+  const lines = labels
+    .map((label, j) => {
+      const points = rows.map(({ paths }, i) => [
+        34 + (i * 420) / (rows.length - 1),
+        108 - (94 * paths[j].stock) / scale,
+      ]);
+      return `<g class="path-${j}"><polyline points="${points.join(" ")}" fill="none" stroke="currentColor" stroke-width="2.5"/>${points.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="currentColor"/>`).join("")}</g>`;
+    })
+    .join("");
+  return `<details class="outlook">
+  <summary>Compare policies through ${date(end.t)}</summary>
+  <p>Projected reserves · fictional lots</p>
+  <svg viewBox="0 0 472 140" aria-hidden="true">
+  <path d="M34 14H454M34 61H454M34 108H454" stroke="#ffffff26"/>
+  <g fill="#c2c8ce" font-size="12"><text x="0" y="18">${scale}</text><text x="0" y="112">0</text>
+  <text x="34" y="134">${date(rows[0].t)}</text><text x="454" y="134" text-anchor="end">${date(end.t)}</text></g>
+  ${lines}</svg>
+  <div class="forecast">${labels
+    .map((label, j) => {
+      const unmet = rows.slice(1).reduce((n, r) => n + r.paths[j].short, 0);
+      const first = rows.slice(1).find((r) => r.paths[j].short > 0);
+      return `<section><b class="path-${j}">${label}</b>
+     <p>${amount(end.paths[j].stock)} lots left<br>${amount(unmet)} lots unmet<br>Stability ${end.paths[j].stability.toFixed(1)}</p>
+     ${first ? `Shortfall in ${date(first.t)}` : "Demand met throughout"}</section>`;
+    })
+    .join("")}</div>
+  <p>Both projections start here with the same seed. Unmet demand adds up over the next ${rows.length - 1} steps. Other figures show the final step. ${!opening && previouslyClosed >= 0 ? `Isolating ${name(city)} reopens ${name(previouslyClosed)}.` : ""} These are modeled alternatives, not historical predictions.</p>
+  </details>`;
 }

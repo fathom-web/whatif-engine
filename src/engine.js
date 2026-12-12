@@ -1,6 +1,6 @@
-import { granaries, supply } from "./grain.js";
+import { granaries, supply, foodPressure, grainChanges } from "./grain.js";
 import { models, step } from "./models.js";
-export const version = "genesis-2",
+export const version = "genesis-3",
   horizon = 40;
 function check(ok) {
   if (!ok) throw Error("Invalid or incompatible experiment");
@@ -29,19 +29,25 @@ export function seek(u, t) {
   int(t, horizon);
   while (u.frames.length <= t) {
     const k = u.frames.length;
+    const previous = u.frames[k - 1];
+    const pressure = u.config.feedback ? foodPressure(previous.grain) : 0;
     const frame = step(
       u.model,
       u.frames[k - 1].values,
       u.config,
       k,
       k === u.fork + 1 && u.manual,
+      pressure,
     );
-    if (u.model === "rome")
+    if (u.model === "rome") {
       frame.grain = supply(
         u.frames[k - 1].grain,
         frame.values,
         u.config.closed,
       );
+      frame.pressure = pressure;
+      frame.changes = grainChanges(previous.grain, frame.grain);
+    }
     u.frames.push(frame);
   }
   u.cursor = t;
@@ -72,6 +78,11 @@ function build(spec, parent) {
     seed: int(config.seed, 999999),
   };
   if (model === "rome") {
+    cfg.feedback =
+      config.feedback === undefined
+        ? (parent?.config.feedback ?? true)
+        : config.feedback;
+    check(typeof cfg.feedback === "boolean");
     cfg.closed = config.closed === undefined ? -1 : config.closed;
     check(
       cfg.closed === -1 ||
@@ -79,7 +90,7 @@ function build(spec, parent) {
           cfg.closed >= 0 &&
           cfg.closed < models.rome.places.length),
     );
-  } else check(config.closed === undefined);
+  } else check(config.closed === undefined && config.feedback === undefined);
   if (parent)
     check(
       parent.config.initial.every((v, i) => v === cfg.initial[i]) &&
@@ -143,7 +154,7 @@ export function restore(raw) {
   check(typeof raw === "string" && raw.length < 200000);
   const data = JSON.parse(raw);
   check(
-    [version, "genesis-1"].includes(data.version) &&
+    [version, "genesis-2", "genesis-1"].includes(data.version) &&
       Array.isArray(data.worlds) &&
       data.worlds.length <= 100,
   );
@@ -154,6 +165,12 @@ export function restore(raw) {
       (spec.parent === null || parent) && !worlds.some((x) => x.id === spec.id),
     );
     if (data.version === "genesis-1") check(spec.config.closed === undefined);
+    if (spec.model === "rome") {
+      if (data.version !== version) {
+        check(spec.config.feedback === undefined);
+        spec.config.feedback = false;
+      } else check(typeof spec.config.feedback === "boolean");
+    }
     const u = build(spec, parent);
     check(u.id === spec.id && spec.end >= u.fork && spec.cursor <= spec.end);
     seek(u, spec.end);
@@ -163,4 +180,43 @@ export function restore(raw) {
   const active = worlds.find((x) => x.id === data.active);
   check(active);
   return { worlds, active };
+}
+
+// Compare the current policy with exactly the change made by the city button.
+// Both runs use the same seed; any pending manual shock is retained.
+export function cityBranch(u, city) {
+  check(u.model === "rome" && u.cursor >= u.fork);
+  int(city, models.rome.places.length - 1);
+  const open = u.config.closed === city;
+  const label =
+    models.rome.places[city][0] +
+    (open ? " reopened" : " isolated") +
+    " · " +
+    models.rome.date(u.cursor);
+  return create(
+    "rome",
+    label,
+    { ...u.config, closed: open ? -1 : city },
+    u,
+    u.manual && u.cursor === u.fork,
+  );
+}
+export function outlook(u, city) {
+  const alternate = cityBranch(u, city);
+  const keep = structuredClone(u);
+  const end = Math.min(horizon, u.cursor + 6);
+  return Array.from({ length: end - u.cursor + 1 }, (_, i) => {
+    const t = u.cursor + i;
+    return {
+      t,
+      paths: [keep, alternate].map((w) => {
+        const f = seek(w, t);
+        return {
+          stock: f.grain.cities[city].stock,
+          short: f.grain.cities[city].deficit,
+          stability: f.values[0],
+        };
+      }),
+    };
+  });
 }

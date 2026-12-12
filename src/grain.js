@@ -74,3 +74,19 @@ export function supply(previous, values, closed) {
   }
   return { cities: next, routes, closed };
 }
+
+// A deliberately simple hypothesis, weighted by demand rather than city count.
+export const maxStabilityLoss = 20;
+export function foodPressure(grain) {
+  const deficit = grain.cities.reduce((sum, c) => sum + c.deficit, 0);
+  const demand = grain.cities.reduce((sum, c) => sum + c.need, 0);
+  return (maxStabilityLoss * deficit) / demand;
+}
+
+export function grainChanges(previous, current) {
+  return current.cities.flatMap((city, i) => {
+    const wasShort = previous.cities[i].deficit > 0;
+    const short = city.deficit > 0;
+    return wasShort === short ? [] : [{ city: i, short }];
+  });
+}

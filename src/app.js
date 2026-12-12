@@ -1,7 +1,24 @@
-import { balances, localHistory, shipping, isolation } from "./grain-ui.js";
+import { harbor } from "./harbor.js";
+import { foodPressure, maxStabilityLoss } from "./grain.js";
+import {
+  balances,
+  localHistory,
+  shipping,
+  isolation,
+  preview,
+} from "./grain-ui.js";
 import { trace } from "./overlays.js";
 import { models, sensitivities, hub, network } from "./models.js";
-import { create, defaults, pack, restore, seek, horizon } from "./engine.js";
+import {
+  create,
+  defaults,
+  pack,
+  restore,
+  seek,
+  horizon,
+  cityBranch,
+  outlook,
+} from "./engine.js";
 import { planet } from "./planet.js";
 const $ = (id) => document.getElementById(id);
 const icon = (n) =>
@@ -107,6 +124,13 @@ dialog.onclose = () => {
   cleanup = null;
 };
 click("close", close);
+function foodNotices(f) {
+  return (f.changes ?? []).map(
+    ({ city, short }) =>
+      models.rome.places[city][0] +
+      (short ? " runs short of grain" : " meets grain demand again"),
+  );
+}
 function eventList(start, end) {
   let html = "";
   for (let t = start; t >= end; t--) {
@@ -117,7 +141,11 @@ function eventList(start, end) {
     const detail = t
       ? ` · ${m().labels[f.i]} ${change > 0 ? "+" : ""}${change}`
       : " · Origin";
-    html += `<button class="event" data-t="${t}"><i>${icon(f.shock ? "zap" : m().icons[f.i ?? 2])}</i><span><small>${m().date(t)}${detail}</small>${f.title}</span></button>`;
+    html += `<button class="event" data-t="${t}"><i>${icon(f.shock ? "zap" : m().icons[f.i ?? 2])}</i><span><small>${m().date(t)}${detail}</small>${f.title}${foodNotices(
+      f,
+    )
+      .map((n) => `<em>${n}</em>`)
+      .join("")}</span></button>`;
   }
   return html;
 }
@@ -252,23 +280,137 @@ click("layer", () => {
       .join("")}`,
   );
 });
-function region(i) {
-  const [name, lat, lon] = m().places[i];
-  const { role, drivers, score } = hub(u.model, i, frame().values);
-  const series = u.frames
-    .slice(0, u.cursor + 1)
-    .map((f) => hub(u.model, i, f.values).score);
-  const bars = series.map((v) => `<i style="height:${v}%"></i>`).join("");
+function cityCompare(city) {
+  const pair = [worlds.find((x) => x.id === u.parent), u].map((w) =>
+    structuredClone(w),
+  );
   modal(
-    name,
-    `<small>${lat}° N · ${Math.abs(lon)}° ${lon < 0 ? "W" : "E"}</small><p>Approximate city center · fictional observation point</p>
-${frame().grain ? localHistory(u.frames, u.cursor, i) : `<div class="series" aria-hidden="true">${bars}</div><p>${m().date(0)} → ${m().date(u.cursor)} · ${Math.round(series[0])} → ${Math.round(score)}</p>`}
+    "City comparison",
+    `<div class="city-comparison">
+ <div class="city-nav">${m()
+   .places.map(
+     ([n], j) =>
+       `<button data-compare-city="${j}" aria-pressed="${city === j}">${n}</button>`,
+   )
+   .join("")}</div>
+ <div class="row"><small id="city-date"></small> · Branched ${m().date(u.fork)}</div>
+ <input id="city-sync" type="range" min="0" max="${horizon}" value="${u.cursor}" aria-label="Compare decade">
+ <div class="twin"></div>
+ <p>These illustrative ports use the same date. Moving the slider projects copies of both runs and leaves their clocks unchanged.</p>
+ <button id="back-city" class="outline">Return to city</button></div>`,
+  );
+  const sync = () => {
+    const t = +$("city-sync").value;
+    $("city-date").textContent = m().date(t);
+    $("city-sync").ariaValueText = m().date(t);
+    document.querySelector(".twin").innerHTML = pair
+      .map((w, j) => {
+        const f = seek(w, t),
+          c = f.grain.cities[city];
+        const metrics = [
+          ["Reserves", c.stock],
+          ["Freight", c.incoming + c.outgoing],
+          ["Unmet demand", c.deficit],
+          ["Empire stability", f.values[0]],
+        ];
+        return `<section><small>${j ? "Branch" : "Parent"}</small><h3>${escape(w.name)}</h3>
+     ${harbor(f, city, "side" + j)}
+     <p>${t === 0 ? "Initial stock" : f.grain.closed < 0 ? "All routes open" : m().places[f.grain.closed][0] + " isolated"}</p>
+     <dl class="ledger">${metrics.map(([label, value]) => `<dt>${label}</dt><dd>${value.toFixed(1)}</dd>`).join("")}</dl></section>`;
+      })
+      .join("");
+  };
+  $("city-sync").oninput = sync;
+  for (const b of document.querySelectorAll("[data-compare-city]")) {
+    b.onclick = () => {
+      city = +b.dataset.compareCity;
+      for (const btn of b.parentElement.children)
+        btn.setAttribute("aria-pressed", btn === b);
+      sync();
+    };
+  }
+  click("back-city", () => region(city));
+  sync();
+}
+function cityPanel(i) {
+  const t = u.cursor;
+  const f = frame(),
+    c = f.grain.cities[i];
+  const [name, lat, lon, role] = m().places[i];
+  const cfg = t < u.fork ? owner(u, t + 1).config : u.config;
+  const blocked = cfg.closed === i;
+  const impact = foodPressure(f.grain);
+  const canFork = t >= u.fork && t < horizon;
+  const activity = c.incoming + c.outgoing;
+  const digit = (v) => v.toFixed(1);
+  modal(
+    name + " · " + m().date(t),
+    `
+ <div class="city-view">
+ <div class="city-nav">${m()
+   .places.map(
+     ([n], j) =>
+       `<button data-place="${j}" aria-pressed="${i === j}">${n}</button>`,
+   )
+   .join("")}</div>
+ ${harbor(f, i)}
+ <div class="city-clock">
+ <button class="outline" aria-label="Previous decade" id="earlier" ${!t ? "disabled" : ""}>${icon("step-back")}</button>
+ <small>${m().date(t)}</small>
+ <button class="outline" aria-label="Next decade" id="later" ${t === horizon ? "disabled" : ""}>${icon("step-forward")}</button>
+ ${u.parent ? '<button class="outline" id="parent-city">Compare parent</button>' : ""}
+ ${canFork ? `<button class="primary" id="city-fork">${icon("git-branch")}Branch · ${blocked ? "Reopen" : "Isolate"} ${name}</button>` : ""}
+ </div>
+ ${canFork && !blocked && cfg.closed >= 0 ? `<p>Isolating ${name} will reopen ${m().places[cfg.closed][0]}.</p>` : ""}
+ <div class="city-vitals"><div><small>Reserves</small>${digit(c.stock)}</div><div><small>Freight</small>${digit(activity)}</div><div class="${c.deficit ? "loss" : ""}"><small>Unmet demand</small>${digit(c.deficit)}</div></div>
+ <p class="city-note">${t === 0 ? "Initial stock. No consumption yet." : f.grain.closed === i ? "Routes closed this step." : "Routes open this step."} ${t === horizon ? "End of run." : cfg.feedback ? (impact > 0 ? `Prior shortages will subtract ${impact.toFixed(2)} points from stability next decade before limits.` : t ? "All five cities met demand. No stability penalty next decade." : "") : "Shortages affect local harvests only."}</p>
+ ${canFork ? preview(outlook(u, i), blocked, cfg.closed, i) : ""}
+ <details><summary>Illustrative harbor · how to read it</summary><p>These are fictional lots. One ship per six lots moved, up to five. One crate per fifth of a step of demand held in reserve, up to fifteen. Partial groups round up. The aqueduct shows up to twelve arches as infrastructure grows. Window lighting rises with reserves and falls with unmet demand. A red tint marks shortages. This is a schematic settlement, not a reconstruction.</p>
+ <p>${role} · ${lat}° N · ${Math.abs(lon)}° ${lon < 0 ? "W" : "E"} · approximate center. The time controls also move the Observatory clock. Branching copies the current state and applies the new trade policy next decade. Only one hub can be isolated at a time.</p></details>
+ ${localHistory(u.frames, t, i)}
+ ${!$("world").classList.contains("flat") ? '<button class="outline" id="locate">Center globe</button>' : ""}
+ <button id="legend">Layer key</button>
+ </div>`,
+  );
+  for (const [id, delta] of [
+    ["earlier", -1],
+    ["later", 1],
+  ])
+    click(id, () => {
+      move(t + delta);
+      region(i);
+      $(id).focus({ preventScroll: true });
+    });
+  if (u.parent) click("parent-city", () => cityCompare(i));
+  if (canFork)
+    click("city-fork", () => {
+      add(cityBranch(u, i));
+      if (!dialog.open) {
+        move(t + 1);
+        region(i);
+      }
+    });
+  click("supply-view", () => $("atlas").click());
+}
+function region(i) {
+  if (frame().grain) cityPanel(i);
+  else {
+    const [name, lat, lon] = m().places[i];
+    const { role, drivers, score } = hub(u.model, i, frame().values);
+    const series = u.frames
+      .slice(0, u.cursor + 1)
+      .map((f) => hub(u.model, i, f.values).score);
+    const bars = series.map((v) => `<i style="height:${v}%"></i>`).join("");
+    modal(
+      name,
+      `<small>${lat}° N · ${Math.abs(lon)}° ${lon < 0 ? "W" : "E"}</small><p>Approximate city center · fictional observation point</p>
+<div class="series" aria-hidden="true">${bars}</div><p>${m().date(0)} → ${m().date(u.cursor)} · ${Math.round(series[0])} → ${Math.round(score)}</p>
 <h3>${role} · ${Math.round(score)} / 100</h3>
 <p>The local index weights ${drivers[0]} twice as heavily as ${drivers[1]}. This fictional role illustrates exposure to global changes. Local populations and borders are not modeled.</p>
 <button class="outline" id="locate">Center globe</button><button id="legend">Layer key</button>`,
-  );
-  if (frame().grain) click("supply-view", () => $("atlas").click());
-  if ($("world").classList.contains("flat")) $("locate").remove();
+    );
+  }
+  if ($("world").classList.contains("flat")) $("locate")?.remove();
   else
     click("locate", () => {
       globe.focus(i);
@@ -333,7 +475,7 @@ function configure(key, branch) {
 <form id="config"><label>Name<input id="name" required maxlength="60" value="${name}"></label>
 ${branch ? "" : `<small>Initial indices · ${a.date(0)}</small>${a.labels.map((n, i) => slider(n, "v" + i, cfg.initial[i])).join("")}<label>Seed<input type="number" min="0" max="999999" required id="seed" value="42"></label>`}
 <small>Policy</small>${a.controls.map((n, i) => slider(n, "p" + i, cfg.policy[i])).join("")}
-${key === "rome" ? isolation(cfg.closed) : ""}
+${key === "rome" ? isolation(cfg.closed) + `<label>Shortages reduce stability<input type="checkbox" id="feedback" ${cfg.feedback !== false ? "checked" : ""}></label><p>Next decade’s stability penalty equals the share of total grain demand left unmet × ${maxStabilityLoss}. Disable to keep harvest effects local.</p>` : ""}
 ${slider("Shock risk (%)", "risk", cfg.risk, 30)}
 <p>${a.shock} can occur each step when ${key === "rome" ? "trade exceeds 40" : "offline reach is at least 20"}. Zero disables random shocks.</p>
 ${branch ? `<label>Force ${a.shock} next step<input type="checkbox" id="manual" ${a.eligible(frame().values) ? "" : "disabled"}></label>` : ""}
@@ -355,7 +497,9 @@ ${branch ? `<label>Force ${a.shock} next step<input type="checkbox" id="manual" 
             policy: [num("p0"), num("p1")],
             seed: branch ? cfg.seed : num("seed"),
             risk: num("risk"),
-            ...(key === "rome" ? { closed: num("closed") } : {}),
+            ...(key === "rome"
+              ? { closed: num("closed"), feedback: $("feedback").checked }
+              : {}),
           },
           branch ? u : null,
           branch && $("manual").checked,
@@ -383,6 +527,11 @@ function policy(w) {
     "%" +
     (w.config.closed >= 0
       ? " · Isolated " + a.places[w.config.closed][0]
+      : "") +
+    (w.model === "rome"
+      ? w.config.feedback
+        ? " · Grain feedback on"
+        : " · Local effects only"
       : "") +
     (w.manual ? " · Forced " + a.shock : "")
   );
@@ -414,6 +563,7 @@ function links(t, i, w) {
     w.config.policy,
     !!f.shock,
     i,
+    f.pressure,
   );
   return `<small>Drivers · ${m().date(t - 1)} → ${m().date(t)}</small>
 <div class="drivers">${effects.map(({ name, j, effect }) => `<button ${j < 4 ? `data-cause="${j}" data-at="${t - 1}"` : "disabled"}>${name} <b>${effect > 0 ? "+" : "−"} →</b> ${m().labels[i]}</button>`).join("") || "No local sensitivity within this range."}</div>
@@ -427,6 +577,13 @@ function inspect(t, i) {
     "Causal inspector",
     `<small>${m().date(t)} · ${f.shock || "Modeled"} event</small><h3>${f.title}</h3>
 <p>${policy(w)}</p>
+${foodNotices(f)
+  .map(
+    (text, j) =>
+      `<button class="outline" data-city="${f.changes[j].city}" data-when="${t}">${text} →</button>`,
+  )
+  .join("")}
+${f.pressure ? `<p class="loss">Prior grain shortages → −${f.pressure.toFixed(2)} stability before limits.</p><p>Unmet demand across all five cities divided by total demand × ${maxStabilityLoss}.</p>${prior.grain.cities.map((c, j) => (c.deficit ? `<button class="outline" data-city="${j}" data-when="${t - 1}">${models.rome.places[j][0]} · ${c.deficit.toFixed(1)} lots short</button>` : "")).join("")}` : ""}
 ${m()
   .labels.map(
     (n, j) =>
@@ -500,7 +657,10 @@ function compare(other) {
         "<h3>" +
         f.title +
         "</h3>" +
-        (t ? m().rules[f.i] : m().premise);
+        (t ? m().rules[f.i] : m().premise) +
+        (f.pressure
+          ? `<p class="loss">Prior shortages · −${f.pressure.toFixed(2)} stability before limits</p>`
+          : "");
     });
   }
   $("sync").oninput = sync;
@@ -600,6 +760,10 @@ document.addEventListener("click", (e) => {
     globe.layer(d.mode);
     $("layer").innerHTML = icon("layers") + d.mode;
     close();
+  }
+  if (d.city !== undefined) {
+    move(+d.when);
+    region(+d.city);
   }
   if (d.place) region(+d.place);
   if (d.rule) inspect(u.cursor, +d.rule);
